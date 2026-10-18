@@ -5,12 +5,12 @@ import (
 	"html/template"
 	"log"
 	"net/http"
-	"os"
 	"strconv"
 
 	"tableTop/main/internal/app/model"
 	"tableTop/main/internal/app/persistence"
 	"tableTop/main/internal/auth"
+	"tableTop/main/templates"
 )
 
 type EndpointHandler struct {
@@ -40,17 +40,17 @@ func NewTableEndpointHandler(state *model.AppState, ws *WebSocketHandler, units 
 }
 
 func newEndpointHandler(state *model.AppState, webSocketHandler *WebSocketHandler, library *persistence.UnitLibrary, assetRoot string, maps ...*persistence.MapLibrary) *EndpointHandler {
-	assets := os.DirFS(assetRoot)
+	assets := templates.FS
 	handler := &EndpointHandler{
 		library:          library,
 		assetRoot:        assetRoot,
 		state:            state,
 		webSocketHandler: webSocketHandler,
-		gridTemplate:     template.Must(template.ParseFS(assets, "templates/grid.html")),
+		gridTemplate:     template.Must(template.ParseFS(assets, "grid.html")),
 	}
 	functions := template.FuncMap{"statusColor": state.StatusColor, "boardPrefix": func() string { return handler.routePrefix }}
-	handler.unitTemplate = template.Must(template.New("unit.html").Funcs(functions).ParseFS(assets, "templates/unit.html"))
-	handler.indexTemplate = template.Must(template.New("index.html").Funcs(functions).ParseFS(assets, "index.html", "templates/spawn-menu.html", "templates/utilities.html", "templates/map-editor.html", "templates/map-picker.html"))
+	handler.unitTemplate = template.Must(template.New("unit.html").Funcs(functions).ParseFS(assets, "unit.html"))
+	handler.indexTemplate = template.Must(template.New("index.html").Funcs(functions).ParseFS(assets, "index.html", "spawn-menu.html", "utilities.html", "map-editor.html", "map-picker.html"))
 
 	if len(maps) > 0 {
 		handler.mapLibrary = maps[0]

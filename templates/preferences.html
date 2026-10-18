@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Your preferences · tableTop</title>
+  <link rel="icon" href="/static/favicon.ico?v=1" sizes="16x16 32x32 48x48" type="image/x-icon">
+  <link rel="icon" href="/static/favicon-64.png?v=1" sizes="64x64" type="image/png">
+  <link rel="stylesheet" href="/static/style.css?v=75">
+</head>
+<body class="lobby-page preferences-page">
+<main>
+  <header class="lobby-header">
+    <div><h1>Your preferences</h1><p>Personal settings for every tabletop.</p></div>
+    <div class="lobby-account"><span>{{.User.Name}}</span><form action="/auth/logout" method="post"><button>Sign out</button></form></div>
+  </header>
+  <a class="page-nav" href="/lobby">← Back to sessions</a>
+  <section id="player-preferences" aria-labelledby="preferences-heading">
+    <h2 id="preferences-heading">Utility hotkeys</h2>
+    {{if .PreferenceError}}<p class="lobby-error" role="alert">{{.PreferenceError}}</p>{{end}}
+    {{if .PreferencesSaved}}<p role="status">Hotkey saved.</p>{{end}}
+    <form id="hotkey-editor" action="/preferences" method="post">
+      <label for="hotkey-action">Utility<select id="hotkey-action" name="action">
+        {{range .Hotkeys}}<option value="{{.ID}}" data-hotkey="{{.Binding}}" {{if eq .ID $.Editor.Action}}selected{{end}}>{{.Label}}</option>{{end}}
+      </select></label>
+      <label for="hotkey-input">Hotkey<input id="hotkey-input" name="hotkey" value="{{.Editor.Hotkey}}" placeholder="Press a key combination" autocomplete="off" spellcheck="false" maxlength="80"></label>
+      <p id="hotkey-capture-error" role="alert" hidden></p>
+      <div class="preferences-actions"><button type="submit" class="primary-button">Save hotkey</button><button type="button" id="clear-hotkey">Clear hotkey</button></div>
+    </form>
+    <dl class="hotkey-assignments" aria-label="Current hotkeys">{{range .Hotkeys}}<div><dt>{{.Label}}</dt><dd>{{if .Binding}}<kbd>{{.Display}}</kbd>{{else}}Unassigned{{end}}</dd></div>{{end}}</dl>
+    <form action="/preferences" method="post"><button type="submit" name="reset" value="hotkeys">Clear all hotkeys</button></form>
+  </section>
+</main>
+<script src="/static/js/shared/hotkeys.js?v=1" defer></script>
+<script src="/static/js/account/preferences.js?v=1" defer></script>
+</body>
+</html>

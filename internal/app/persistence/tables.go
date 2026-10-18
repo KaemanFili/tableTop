@@ -73,6 +73,17 @@ func (library *TableLibrary) ByID(id string) (TableDefinition, bool) {
 	return TableDefinition{}, false
 }
 
+// All includes tabletops awaiting initialization or deletion so administrators can manage them.
+func (library *TableLibrary) All() []TableDefinition {
+	library.mu.RLock()
+	defer library.mu.RUnlock()
+	tables := slices.Clone(library.tables)
+	for i := range tables {
+		tables[i].Members = slices.Clone(tables[i].Members)
+	}
+	return tables
+}
+
 func (library *TableLibrary) ForUser(id string) []TableDefinition {
 	library.mu.RLock()
 	defer library.mu.RUnlock()

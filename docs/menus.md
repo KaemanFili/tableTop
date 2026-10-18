@@ -51,7 +51,7 @@ the account controls visible.
 
 `static/js/shared/notifications.js` manages popup dismissal, expiry, and the visible limit.
 It cancels an expiry timer when a popup is dismissed or evicted. The markup lives
-in `#notification-template` in `index.html`, with title, content, and dismiss
+in `#notification-template` in `templates/index.html`, with title, content, and dismiss
 slots identified by `data-notification-title`, `data-notification-content`, and
 `data-dismiss-notification`.
 

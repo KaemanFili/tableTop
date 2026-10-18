@@ -72,7 +72,7 @@ static/
   vendor/
 ```
 
-The board's script tags in root `index.html` define execution order. Scripts use
+The board's script tags in `templates/index.html` define execution order. Scripts use
 `defer`, run in that order, and share a small set of globals and document events.
 Preserve that order when adding dependencies:
 

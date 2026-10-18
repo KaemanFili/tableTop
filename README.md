@@ -97,7 +97,7 @@ preferences.
 - `internal/plugins`: plugin discovery, validation, and content loading.
 - `static/js`: browser code grouped into board, realtime, dice, library, account, and shared features.
 - `static/style.css`: application styles; `static/vendor`: third-party browser dependencies.
-- `templates`: reusable HTML templates served by handlers; `index.html`: board page.
+- `templates`: all HTML pages and reusable partials, embedded in the Go binary; `templates/index.html`: board page.
 - `docs`: architecture, feature behavior, deployment, and storage documentation.
 
 See [repository architecture](docs/architecture.md) for package responsibilities,

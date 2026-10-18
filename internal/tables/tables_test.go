@@ -195,7 +195,7 @@ type tableTestFixture struct {
 	connect        func(*http.Client, string, ...bool) *websocket.Conn
 }
 
-func newTableTestFixture(t *testing.T) tableTestFixture {
+func newTableTestFixture(t *testing.T, access ...auth.Access) tableTestFixture {
 	t.Helper()
 	_, file, _, _ := runtime.Caller(0)
 	assets := filepath.Clean(filepath.Join(filepath.Dir(file), "../.."))
@@ -204,7 +204,11 @@ func newTableTestFixture(t *testing.T) tableTestFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	authentication, err := auth.New(auth.Config{ClientID: "client", ClientSecret: "test-secret", RedirectURL: "http://localhost:18080/auth/discord/callback", HTTPClient: &http.Client{Transport: discordTransport{}, Timeout: time.Second}})
+	var enrollment auth.Access
+	if len(access) > 0 {
+		enrollment = access[0]
+	}
+	authentication, err := auth.New(auth.Config{Access: enrollment, ClientID: "client", ClientSecret: "test-secret", RedirectURL: "http://localhost:18080/auth/discord/callback", HTTPClient: &http.Client{Transport: discordTransport{}, Timeout: time.Second}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,4 +398,49 @@ func (f tableTestFixture) addArtwork(t *testing.T, session testSession) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestAdminCanDeleteAnyTabletopFromLobby(t *testing.T) {
+	access, err := persistence.NewAccessLibrary(t.TempDir(), []string{"admin"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invite, err := access.CreateInvitation("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := access.Admit("owner", invite); err != nil {
+		t.Fatal(err)
+	}
+	f := newTableTestFixture(t, access)
+	owner, admin := f.login("owner"), f.login("admin")
+	active := f.createSession(t, owner, "Active")
+	pending, err := f.manager.library.CreateBound("Pending", "owner", model.PluginBinding{PluginID: "builtin", Version: 1, Fingerprint: strings.Repeat("a", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleting := f.createSession(t, owner, "Deleting")
+	if err := f.manager.library.BeginDelete(deleting.id, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	_, html := f.request(admin, "GET", "/lobby", "", http.StatusOK)
+	if !strings.Contains(html, "All tabletops") {
+		t.Fatal("admin lobby does not show all tabletops")
+	}
+	for _, id := range []string{active.id, pending.ID, deleting.id} {
+		path := "/sessions/" + id + "/delete"
+		if !strings.Contains(html, path) {
+			t.Fatalf("admin lobby is missing delete link for %s", id)
+		}
+		f.request(admin, "GET", path, "", http.StatusOK)
+		f.request(admin, "POST", path, "", http.StatusBadRequest)
+		f.request(admin, "POST", path, "confirm=delete", http.StatusSeeOther)
+		if _, exists := f.manager.library.ByID(id); exists {
+			t.Fatalf("admin deletion retained tabletop %s", id)
+		}
+	}
+	_, html = f.request(owner, "GET", "/lobby", "", http.StatusOK)
+	if strings.Contains(html, active.id) {
+		t.Fatal("deleted tabletop remains in owner's lobby")
+	}
 }
