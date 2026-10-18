@@ -155,14 +155,14 @@ body[data-gm="true"] #fog-layer {
 
 .board-ping {
   position: absolute;
-  width: 36px;
-  height: 36px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
   background: radial-gradient(circle,
-    rgba(239, 68, 68, 0.8) 0%,
-    rgba(239, 68, 68, 0.44) 30%,
-    rgba(239, 68, 68, 0.16) 55%,
-    rgba(239, 68, 68, 0) 75%);
+    rgba(239, 68, 68, 1) 0%,
+    rgba(239, 68, 68, 0.9) 30%,
+    rgba(239, 68, 68, 0.55) 55%,
+    rgba(239, 68, 68, 0) 80%);
   filter: blur(2px);
   transform: translate(-50%, -50%);
   animation: ping-blink 450ms ease-in-out 6;
@@ -170,7 +170,7 @@ body[data-gm="true"] #fog-layer {
 
 @keyframes ping-blink {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
+  50% { opacity: 0.5; }
 }
 
 @media (prefers-reduced-motion: reduce) {
