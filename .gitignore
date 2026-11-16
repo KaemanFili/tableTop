@@ -1,1 +1,22 @@
 /data/
+/spec/*
+!/spec/plugin-system-spec.md
+
+# Runtime configuration stays on the host.
+.env
+.env.*
+*.env
+*.env.*
+!*.env.example
+/secrets/
+
+# Generated executables.
+/main
+/main.exe
+/tabletop
+/tabletop.exe
+/bin/
+
+# Compose runtime secrets.
+/compose/secrets/
+/backups/
