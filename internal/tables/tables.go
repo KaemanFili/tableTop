@@ -29,6 +29,7 @@ type Manager struct {
 	store        persistence.LibraryStore
 	pluginDirs   []string
 	pluginBounds plugins.Bounds
+	originPolicy handlers.OriginPolicy
 }
 
 func New(dir, assets string, limits ...*persistence.StorageLimits) (*Manager, error) {
@@ -53,6 +54,21 @@ func NewWithStore(dir, assets string, store persistence.LibraryStore, limits ...
 		return nil, err
 	}
 	manager := &Manager{library: library, preferences: preferences, dir: dir, assets: assets, boards: make(map[string]*managedBoard), limits: storage, store: store, pluginDirs: plugins.Directories(assets), pluginBounds: bounds}
+	return manager, nil
+}
+
+// NewWithStoreAndOriginPolicy requires an explicit policy for every lazily created
+// board. Application startup uses this constructor; New and NewWithStore retain
+// the compatibility socket behavior. A nil policy returns an error.
+func NewWithStoreAndOriginPolicy(dir, assets string, store persistence.LibraryStore, policy handlers.OriginPolicy, limits ...*persistence.StorageLimits) (*Manager, error) {
+	if policy == nil {
+		return nil, errors.New("WebSocket origin policy is required")
+	}
+	manager, err := NewWithStore(dir, assets, store, limits...)
+	if err != nil {
+		return nil, err
+	}
+	manager.originPolicy = policy
 	return manager, nil
 }
 
@@ -244,7 +260,15 @@ func (m *Manager) handler(id string) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	sockets := handlers.NewWebSocketHandler(state)
+	var sockets *handlers.WebSocketHandler
+	if m.originPolicy == nil {
+		sockets = handlers.NewWebSocketHandler(state)
+	} else {
+		sockets, err = handlers.NewWebSocketHandlerWithOriginPolicy(state, m.originPolicy)
+		if err != nil {
+			return nil, err
+		}
+	}
 	endpoints := handlers.NewTableEndpointHandler(state, sockets, units, maps, m.assets, "/sessions/"+id, m.preferences)
 	mux := http.NewServeMux()
 	endpoints.RegisterRoutes(mux)

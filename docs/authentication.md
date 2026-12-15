@@ -13,28 +13,36 @@ and automatically includes it in HTTP and WebSocket connections.
 ## One-time server setup
 
 Create an application in the [Discord Developer Portal](https://discord.com/developers/applications).
-In its OAuth2 settings, register the exact redirect URL used by the server. For
-local development, use `http://localhost:18080/auth/discord/callback` and open the
-app using the same `localhost` hostname.
+In its OAuth2 settings, register the exact HTTPS redirect URL used by the server.
+For authenticated local testing, use local HTTPS through a reverse proxy. Normal
+HTTP localhost browser sockets no longer work; private HTTP development requires
+explicit, unauthenticated `-dev` instead.
 
 For containers, put the client secret in `compose/secrets/oauth2_client_secret` and
-the client ID and redirect URL in `compose/.env`, as described in
+the client ID, redirect URL, and trusted origin list in `compose/.env`, as described in
 [container setup](containers.md). For a host process, save the secret in a local
 file and set these environment variables before starting the server:
 
 ```sh
 export OAUTH2_CLIENT_ID='your application client ID'
 export OAUTH2_CLIENT_SECRET_FILE='/path/to/oauth2_client_secret'
-export OAUTH2_REDIRECT_URL='http://localhost:18080/auth/discord/callback'
+export OAUTH2_REDIRECT_URL='https://board.example/auth/discord/callback'
 export TABLETOP_ADMIN_USER_IDS='your-numeric-discord-user-id'
+export TABLETOP_WEBSOCKET_ALLOWED_ORIGINS='https://board.example'
 go run .
 ```
 
-For a hosted app, use its HTTPS URL, such as
-`https://vtt.kaeman.dev/auth/discord/callback`, in both Discord and
-`OAUTH2_REDIRECT_URL`. A reverse proxy can terminate HTTPS and forward requests
-to the Go server on port 18080. Keep the client secret in its mounted file.
-Only the app operator performs this setup; players use the sign-in button.
+Replace `board.example` with your actual hostname; no domain is configured by
+default. Register the same callback URL in Discord. Set the origin variable to
+the browser's HTTPS scheme/host/port only, without the callback path or trailing
+slash. It accepts a comma-separated list; missing or invalid configuration stops
+normal startup, independently of OAuth settings. See
+[WebSocket origin rules](public-hosting.md#websocket-origins).
+
+A reverse proxy can terminate HTTPS and forward HTTP to the Go server on port
+18080. Keep the client secret in its mounted file. Only the operator performs
+this setup; players use the sign-in button. Adding socket aliases alone does not
+enable cross-origin cookies, HTTP form submissions, or a separate frontend.
 
 See [Discord's OAuth2 documentation](https://discord.com/developers/docs/topics/oauth2)
 for application registration, authorization-code exchange, and the `identify`
@@ -45,11 +53,14 @@ The direct `OAUTH2_CLIENT_SECRET` variable remains supported for host-process
 compatibility; set either it or `OAUTH2_CLIENT_SECRET_FILE`, never both.
 An unreadable secret file stops startup.
 
-Normal startup requires all OAuth settings and `TABLETOP_ADMIN_USER_IDS`.
-Use `go run . -dev` or `./compose/compose.sh -dev up -d` to explicitly enable the
-local development board, including `?gm=true`. Partial configuration stops normal startup. When Discord
-is configured, login is required and GM permissions come from session ownership;
-adding `?gm=true` does not grant access.
+Normal startup requires all OAuth settings, `TABLETOP_ADMIN_USER_IDS`, and
+`TABLETOP_WEBSOCKET_ALLOWED_ORIGINS`. Use `go run . -dev` or
+`./compose/compose.sh -dev up -d` for a private HTTP development board, including
+`?gm=true`. Dev ignores the origin-list variable and checks same-host HTTP(S)
+origins; never expose it publicly. Partial configuration stops normal startup.
+In normal operation login is required and GM permissions come from session
+ownership; adding `?gm=true` does not grant access. Clients without Origin remain
+supported, but origin checks never replace authentication or tabletop membership.
 
 Administrators sign in without invitations and use **Invite players** in the
 lobby to admit other Discord accounts. Each invitation admits one account,

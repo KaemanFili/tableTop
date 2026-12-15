@@ -25,20 +25,29 @@ host file permissions.
 
 Put only the Discord client secret in `compose/secrets/oauth2_client_secret`, with no
 variable name or surrounding quotes. Create `compose/.env` with the public
-client ID and redirect URL:
+client ID, HTTPS callback, administrator IDs, and trusted WebSocket origins.
+Replace `board.example` below with your actual browser hostname; it is not a default:
 
 ```dotenv
 OAUTH2_CLIENT_ID=your-application-client-id
-OAUTH2_REDIRECT_URL=http://localhost:18080/auth/discord/callback
+OAUTH2_REDIRECT_URL=https://board.example/auth/discord/callback
 TABLETOP_ADMIN_USER_IDS=your-numeric-discord-user-id
+TABLETOP_WEBSOCKET_ALLOWED_ORIGINS=https://board.example
 ```
+
+The origin list is comma-separated HTTPS origins, not callback URLs: no path,
+trailing slash, query, fragment, userinfo, or wildcard. An optional nondefault port
+belongs in the origin. Missing, empty, or invalid configuration stops normal
+startup; there is no inferred domain or OAuth fallback. See
+[WebSocket origin rules](public-hosting.md#websocket-origins) for aliases and matching.
 
 Compose mounts the client secret read-only as a file; its contents are not put
 in the container's environment. The app reads it at startup. `compose/secrets/` is excluded from Git and the Docker build context. See
 [Docker's Compose secrets guide](https://docs.docker.com/compose/how-tos/use-secrets/).
-Normal startup requires complete OAuth settings and administrator IDs. Run
-`./compose/compose.sh -dev up --build -d` for an explicit development board;
-it uses a separate volume and no OAuth secret mount. See
+Normal startup requires complete OAuth settings, administrator IDs, and the
+trusted-origin list. Run `./compose/compose.sh -dev up --build -d` for a private,
+unauthenticated HTTP development board; it uses a separate volume, no OAuth secret
+mount, and ignores `TABLETOP_WEBSOCKET_ALLOWED_ORIGINS`. See
 [public hosting](public-hosting.md) for development mode, server invitations,
 runtime limits, tunnel configuration, and backup/restore commands.
 
@@ -61,8 +70,15 @@ docker compose -f compose/compose.yaml up --build -d
 docker compose -f compose/compose.yaml logs -f tabletop
 ```
 
-Open `http://localhost:18080/`. For hosted Discord login, use the public HTTPS
-callback URL and place an HTTPS reverse proxy in front of the app.
+Open your configured HTTPS URL through a TLS-terminating reverse proxy. The app
+still listens on HTTP port 18080 behind it. For authenticated local testing, use
+local HTTPS; normal-mode HTTP localhost browser sockets no longer work. For private
+HTTP development instead, use explicit `-dev` and open `http://localhost:18080/`.
+Never publish the unauthenticated development board.
+
+Before upgrading an existing deployment, set the new origin list and use an HTTPS
+OAuth callback/browser URL. Recreate the service after configuration changes;
+there is no compatibility fallback for a missing list.
 
 After changing `compose/.env`, `compose/compose.yaml`, or the secret file, recreate the service to load
 the new values:
@@ -205,10 +221,12 @@ docker compose -f compose/compose.yaml up -d
 curl --fail http://localhost:18080/
 ```
 
-With Discord configured, the root URL redirects to the login page. Finish a
-Discord login, create a tabletop, and reconnect after recreating the container
-to check persisted membership and saved maps. Keep runtime credentials out of
-build arguments and Dockerfile `ENV` instructions.
+The local HTTP curl only probes the backend/login redirect; it does not validate
+HTTPS or browser sockets. Open the configured HTTPS URL, finish Discord login,
+create a tabletop, and confirm session-prefixed `wss://` connections return 101.
+Reconnect after recreating the container to check persisted membership and saved
+maps. Keep runtime credentials out of build arguments and Dockerfile `ENV`
+instructions.
 
 ## Possible future architecture
 

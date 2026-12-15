@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"sync"
@@ -37,12 +38,15 @@ type WebSocketHandler struct {
 	socketClosed             bool
 }
 
+// NewWebSocketHandler retains Gorilla's absent-or-same-host Origin default for
+// compatibility callers. It does not compare schemes. Application startup uses
+// NewWebSocketHandlerWithOriginPolicy for both normal and explicit dev modes.
 func NewWebSocketHandler(state *model.AppState) *WebSocketHandler {
 	return &WebSocketHandler{
 		state:       state,
 		socketSlots: make(chan struct{}, 96),
 		socketDone:  make(map[*websocket.Conn]chan struct{}),
-		// Gorilla defaults to accepting absent or same-host Origin headers.
+		// Compatibility default; the policy-aware constructor replaces CheckOrigin.
 		upgrader:        websocket.Upgrader{HandshakeTimeout: 5 * time.Second},
 		positionClients: make(map[*websocket.Conn]*socketWriter),
 		boardClients:    make(map[*websocket.Conn]*socketWriter),
@@ -51,6 +55,17 @@ func NewWebSocketHandler(state *model.AppState) *WebSocketHandler {
 		strokes:         make(map[string]penStroke),
 		erasedStrokes:   make(map[string]bool),
 	}
+}
+
+// NewWebSocketHandlerWithOriginPolicy applies one explicit policy to every socket
+// route. A nil policy is an error, not a fallback to the compatibility default.
+func NewWebSocketHandlerWithOriginPolicy(state *model.AppState, policy OriginPolicy) (*WebSocketHandler, error) {
+	if policy == nil {
+		return nil, errors.New("WebSocket origin policy is required")
+	}
+	handler := NewWebSocketHandler(state)
+	handler.upgrader.CheckOrigin = policy
+	return handler, nil
 }
 
 func (h *WebSocketHandler) RegisterRoutes(mux *http.ServeMux) {
