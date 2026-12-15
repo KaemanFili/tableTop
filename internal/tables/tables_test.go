@@ -20,7 +20,9 @@ import (
 	"tableTop/main/internal/app/model"
 	"tableTop/main/internal/app/persistence"
 	"tableTop/main/internal/auth"
+	"tableTop/main/internal/handlers"
 	"tableTop/main/internal/plugins"
+	bundled "tableTop/main/plugins"
 )
 
 type cleanupFailureStore struct {
@@ -187,6 +189,7 @@ func TestLogoutRequiresSignInToReopenSession(t *testing.T) {
 }
 
 type tableTestFixture struct {
+	serverURL      string
 	authentication *auth.Manager
 	manager        *Manager
 	dir, assets    string
@@ -197,13 +200,29 @@ type tableTestFixture struct {
 
 func newTableTestFixture(t *testing.T, access ...auth.Access) tableTestFixture {
 	t.Helper()
+	return newTableTestFixtureWithOriginPolicy(t, nil, access...)
+}
+
+func newTableTestFixtureWithOriginPolicy(t *testing.T, policy handlers.OriginPolicy, access ...auth.Access) tableTestFixture {
+	t.Helper()
 	_, file, _, _ := runtime.Caller(0)
 	assets := filepath.Clean(filepath.Join(filepath.Dir(file), "../.."))
 	dir := t.TempDir()
-	tables, err := New(dir, assets)
+	var tables *Manager
+	var err error
+	if policy == nil {
+		tables, err = New(dir, assets)
+	} else {
+		tables, err = NewWithStoreAndOriginPolicy(dir, assets, nil, policy)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
+	pluginRoot := t.TempDir()
+	if err := os.CopyFS(pluginRoot, bundled.Builtin); err != nil {
+		t.Fatal(err)
+	}
+	tables.pluginDirs = []string{pluginRoot}
 	var enrollment auth.Access
 	if len(access) > 0 {
 		enrollment = access[0]
@@ -276,7 +295,7 @@ func newTableTestFixture(t *testing.T, access ...auth.Access) tableTestFixture {
 		}
 		return conn
 	}
-	return tableTestFixture{manager: tables, dir: dir, assets: assets, login: login, request: request, connect: connect, authentication: authentication}
+	return tableTestFixture{serverURL: server.URL, manager: tables, dir: dir, assets: assets, login: login, request: request, connect: connect, authentication: authentication}
 }
 
 func TestTabletopDeleteControlsAreLimitedToOwner(t *testing.T) {

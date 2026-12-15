@@ -110,6 +110,37 @@ func TestRestoreRejectsUnsafeArchives(t *testing.T) {
 	}
 }
 
+func TestComposeOriginEnvironmentForwarding(t *testing.T) {
+	for _, test := range []struct {
+		path, entry string
+	}{
+		{"compose.yaml", "      TABLETOP_WEBSOCKET_ALLOWED_ORIGINS: \"${TABLETOP_WEBSOCKET_ALLOWED_ORIGINS:-}\""},
+		{"compose.dev.yaml", "      TABLETOP_WEBSOCKET_ALLOWED_ORIGINS: \"\""},
+	} {
+		t.Run(test.path, func(t *testing.T) {
+			data, err := os.ReadFile(test.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := string(data)
+			if strings.Count(text, "\n      TABLETOP_WEBSOCKET_ALLOWED_ORIGINS:") != 1 || !strings.Contains(text, "    environment:\n"+test.entry+"\n") {
+				t.Fatal("tabletop environment does not forward or clear the origin configuration")
+			}
+		})
+	}
+	root, _, _ := scriptFixture(t)
+	if output, err := exec.Command("sh", "compose.sh", "-dev", "config").CombinedOutput(); err != nil {
+		t.Fatalf("development Compose wrapper: %v %s", err, output)
+	}
+	log, err := os.ReadFile(filepath.Join(root, "docker.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(log), "compose.dev.yaml") {
+		t.Fatal("development override was not selected")
+	}
+}
+
 func TestComposeDevFlagIsExplicit(t *testing.T) {
 	root, _, _ := scriptFixture(t)
 	for _, args := range [][]string{{"compose.sh", "config"}, {"compose.sh", "-dev", "config"}} {

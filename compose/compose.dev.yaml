@@ -2,6 +2,7 @@ services:
   tabletop:
     command: ["-dev"]
     environment:
+      TABLETOP_WEBSOCKET_ALLOWED_ORIGINS: ""
       OAUTH2_CLIENT_ID: ""
       OAUTH2_REDIRECT_URL: ""
       OAUTH2_CLIENT_SECRET_FILE: ""

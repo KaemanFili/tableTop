@@ -9,6 +9,7 @@ services:
     ports:
       - "127.0.0.1:18080:18080"
     environment:
+      TABLETOP_WEBSOCKET_ALLOWED_ORIGINS: "${TABLETOP_WEBSOCKET_ALLOWED_ORIGINS:-}"
       # Set these public settings to enable Discord sign-in.
       OAUTH2_CLIENT_ID: "${OAUTH2_CLIENT_ID}"
       # Public callback: https://vtt.kaeman.dev/auth/discord/callback

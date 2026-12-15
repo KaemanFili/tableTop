@@ -27,20 +27,57 @@ The app serves it locally; dependency updates are explicit.
 Run `./compose/rebuild.sh` to rebuild both the local `main` executable and the
 Docker image. The script works from any working directory and stops on failure.
 
-Set the client ID and redirect URL in `compose/.env` and prepare
-`compose/secrets/oauth2_client_secret` using the [container setup guide](docs/containers.md).
-The client secret is mounted as a file; Compose loads the client ID and redirect URL
-from `compose/.env`. Run `docker compose -f compose/compose.yaml up --build -d`. The app is available at
-`http://localhost:18080/`; runtime credentials stay outside the image and Git.
+Set OAuth settings, administrator IDs, and `TABLETOP_WEBSOCKET_ALLOWED_ORIGINS`
+in `compose/.env`, and prepare `compose/secrets/oauth2_client_secret` using the
+[container setup guide](docs/containers.md). The client secret is mounted as a file;
+runtime credentials stay outside the image and Git. Run
+`docker compose -f compose/compose.yaml up --build -d`, then open your configured
+HTTPS URL through a TLS-terminating proxy. Port 18080 is the internal HTTP backend,
+not a normal-mode HTTP browser entry point.
 Compose includes MongoDB with persistent volumes; the app uses it by default.
 Artwork and local settings persist in the app volume. See [container setup](docs/containers.md) for
 requirements, configuration updates, and using your existing host data directory.
 Storage defaults to 5 GiB total and 512 MiB per tabletop; the container guide
 explains how to configure these limits.
-Normal startup requires OAuth and `TABLETOP_ADMIN_USER_IDS`. Administrators
-invite players through the lobby's **Invite players** link. Run
-`./compose/compose.sh -dev up --build -d` for a development board using a separate
-volume. See [public hosting](docs/public-hosting.md) for limits and backup/restore.
+Normal startup requires OAuth, `TABLETOP_ADMIN_USER_IDS`, and a nonempty HTTPS
+origin list. Administrators invite players through the lobby's **Invite players**
+link. Run `./compose/compose.sh -dev up --build -d` for a private, unauthenticated
+HTTP development board using a separate volume. See
+[public hosting](docs/public-hosting.md) for origin configuration, limits, and backups.
+
+## WebSocket origins and production checklist
+
+Normal startup requires an explicit comma-separated list of trusted HTTPS origins:
+
+```sh
+export TABLETOP_WEBSOCKET_ALLOWED_ORIGINS='https://board.example'
+```
+
+Use origins only: no path, trailing slash, query, fragment, credentials, or
+wildcards. Include a non-default public port when applicable. Missing or invalid
+configuration stops normal startup. Browser Origin headers must match a listed
+scheme, host, and effective port; empty, malformed, repeated, and `null` values
+are rejected. Origin checks do not trust the backend Host, TLS state, or forwarded
+headers. Explicit `-dev` instead accepts valid same-host/effective-port HTTP(S)
+origins and ignores the allowlist; never expose this unauthenticated mode publicly.
+Clients without an Origin header remain supported in both modes.
+
+Before production:
+
+- Serve the public app over HTTPS and connect sockets over WSS.
+- Configure the reverse proxy to support WebSocket upgrades and forward Origin
+  unchanged. Preserve the public Host where required for proxy routing; it does
+  not grant origin trust in normal mode. Internal proxy-to-app HTTP is supported.
+- Set the trusted-origin list in the server environment or `compose/.env`, and
+  recreate the container after configuration changes.
+- Keep authentication, tabletop membership, and role checks on socket endpoints.
+  Non-browser clients can forge or omit Origin; origin checks are not authentication.
+
+This policy applies to all three WebSocket endpoints, including lazily loaded
+session boards. It validates handshakes, not ordinary HTTP CORS, and does not
+by itself enable cross-origin cookies, forms, or a separate frontend. See
+[WebSocket origin rules](docs/public-hosting.md#websocket-origins) for matching
+and deployment details.
 
 ## Discord sign-in
 
@@ -180,11 +217,11 @@ Loading a map or reopening a board centers the map in each viewer's screen.
 Panning stays local to that viewer, and updates or saves of the same background
 preserve their view. Maps, tokens, and drawings keep their shared board coordinates.
 
-Open `http://localhost:18080/?gm=true` to show the **GM** button below the utilities.
+In private `-dev`, open `http://localhost:18080/?gm=true` to show the **GM** button below the utilities.
 GM fog controls appear beneath it. Click **GM** to hide or show its map and fog
 controls, including an open map editor. This affects only your browser and
 preserves the selected tool and any form input. Without `gm=true`, GM controls are omitted
-from the page. This URL flag selects GM mode only when Discord sign-in is not configured.
+from the page. This URL flag selects GM mode only in explicit unauthenticated `-dev`.
 Authenticated sessions assign the GM role to their creator.
 
 The GM controls include a square folded-map button with a **Map Options** tooltip.
@@ -341,9 +378,15 @@ in `data/images/`. The directory is created automatically and excluded from Git.
 Keep the entire `data` directory to preserve the library across server restarts
 or to back it up. Run one server process per data directory.
 
-WebSockets accept same-host browser origins; clients without an Origin header
-remain supported. Each socket write has a two-second deadline, and stalled
-broadcast clients are disconnected so they cannot hold shared locks indefinitely.
+For browsers, normal-mode WebSockets validate the HTTPS page origin against
+`TABLETOP_WEBSOCKET_ALLOWED_ORIGINS`, a comma-separated list with no domain default.
+Missing or invalid configuration stops startup. Plain HTTP localhost browser
+boards require private `-dev`, which ignores this variable and accepts same-host
+HTTP(S) origins. Clients without an Origin header remain supported; origin checks
+never replace authentication or tabletop membership. See
+[WebSocket origin rules](docs/public-hosting.md#websocket-origins).
+Each socket write has a two-second deadline, and stalled broadcast clients are
+disconnected so they cannot hold shared locks indefinitely.
 
 The server validates names, types, upload sizes, image formats, and dimensions.
 Library updates use an atomic file replacement; failed saves do not publish an

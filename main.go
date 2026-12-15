@@ -27,6 +27,10 @@ func main() {
 func run() error {
 	dev := flag.Bool("dev", false, "enable the unauthenticated local development board")
 	flag.Parse()
+	originPolicy, err := configureSocketOriginPolicy(*dev)
+	if err != nil {
+		return fmt.Errorf("configure WebSocket origins: %w", err)
+	}
 	limits, err := persistence.StorageLimitsFromEnvironment("data")
 	if err != nil {
 		return fmt.Errorf("configure storage limits: %w", err)
@@ -49,11 +53,11 @@ func run() error {
 	mux.Handle("/static/", handlers.StaticAssets(http.Dir("static")))
 	var handler http.Handler = mux
 	if authentication != nil {
-		if err := registerAuthenticatedRoutes(mux, authentication, store, limits); err != nil {
+		if err := registerAuthenticatedRoutes(mux, authentication, store, limits, originPolicy); err != nil {
 			return err
 		}
 		handler = authentication.Middleware(mux)
-	} else if err := registerDevelopmentRoutes(mux, store, limits); err != nil {
+	} else if err := registerDevelopmentRoutes(mux, store, limits, originPolicy); err != nil {
 		return err
 	}
 	server := &http.Server{
@@ -86,8 +90,15 @@ func connectMongoStore() (*persistence.MongoStore, error) {
 	return store, nil
 }
 
-func registerAuthenticatedRoutes(mux *http.ServeMux, authentication *auth.Manager, store persistence.LibraryStore, limits *persistence.StorageLimits) error {
-	sessions, err := tables.NewWithStore("data", ".", store, limits)
+func configureSocketOriginPolicy(dev bool) (handlers.OriginPolicy, error) {
+	if dev {
+		return handlers.NewOriginPolicy("", true)
+	}
+	return handlers.NewOriginPolicy(os.Getenv("TABLETOP_WEBSOCKET_ALLOWED_ORIGINS"), false)
+}
+
+func registerAuthenticatedRoutes(mux *http.ServeMux, authentication *auth.Manager, store persistence.LibraryStore, limits *persistence.StorageLimits, originPolicy handlers.OriginPolicy) error {
+	sessions, err := tables.NewWithStoreAndOriginPolicy("data", ".", store, originPolicy, limits)
 	if err != nil {
 		return fmt.Errorf("load tabletop sessions: %w", err)
 	}
@@ -96,7 +107,7 @@ func registerAuthenticatedRoutes(mux *http.ServeMux, authentication *auth.Manage
 	return nil
 }
 
-func registerDevelopmentRoutes(mux *http.ServeMux, store persistence.LibraryStore, limits *persistence.StorageLimits) error {
+func registerDevelopmentRoutes(mux *http.ServeMux, store persistence.LibraryStore, limits *persistence.StorageLimits, originPolicy handlers.OriginPolicy) error {
 	defaults, err := plugins.Development("data", ".", store, limits)
 	if err != nil {
 		return fmt.Errorf("initialize development content: %w", err)
@@ -125,7 +136,10 @@ func registerDevelopmentRoutes(mux *http.ServeMux, store persistence.LibraryStor
 	if err != nil {
 		return err
 	}
-	sockets := handlers.NewWebSocketHandler(state)
+	sockets, err := handlers.NewWebSocketHandlerWithOriginPolicy(state, originPolicy)
+	if err != nil {
+		return err
+	}
 	handlers.NewEndpointHandler(state, sockets, library, maps).RegisterRoutes(mux)
 	sockets.RegisterRoutes(mux)
 	sockets.StartPositionBroadcast()

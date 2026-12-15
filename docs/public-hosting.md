@@ -1,8 +1,8 @@
 # Public hosting and server access
 
-Normal startup requires OAuth configuration and `TABLETOP_ADMIN_USER_IDS` in
-`compose/.env`. Set administrator IDs to a comma-separated list of numeric
-Discord user IDs, not display names. Administrators can sign in without an
+Normal startup requires OAuth configuration, `TABLETOP_ADMIN_USER_IDS`, and
+`TABLETOP_WEBSOCKET_ALLOWED_ORIGINS` in `compose/.env`. Set administrator IDs to a
+comma-separated list of numeric Discord user IDs, not display names. Administrators can sign in without an
 invitation and use **Invite players** in the lobby. Server administration does
 not grant GM privileges in another user's tabletop.
 
@@ -30,11 +30,14 @@ Docker Compose itself cannot accept custom flags. The repository wrapper accepts
 ```
 
 This mode runs the unauthenticated development board with `?gm=true`. It uses a
-separate volume and omits OAuth settings and secret mounts. Use normal
-`./compose/compose.sh up -d` to return to authenticated operation. Without
-explicit `-dev`, missing authentication configuration stops startup.
-For a host process, use `go run . -dev` or `./main -dev`. Never route the
-development board through a public tunnel.
+separate volume, omits OAuth settings/secret mounts, and ignores
+`TABLETOP_WEBSOCKET_ALLOWED_ORIGINS`. Present Origin headers must be valid HTTP(S)
+origins matching the request host/effective port; missing Origin remains allowed.
+Use normal `./compose/compose.sh up -d` to return to authenticated operation, with
+complete OAuth and HTTPS-origin configuration. For a host process, use
+`go run . -dev` or `./main -dev`. Keep this HTTP mode private; never route the
+development board through a public tunnel. Authenticated local testing needs
+local HTTPS instead of an HTTP localhost browser URL.
 
 ## Network and resource limits
 
@@ -62,15 +65,22 @@ keeping the token out of Compose YAML, container arguments, and environment vari
 If a token was shared in chat or otherwise exposed, rotate it before using it;
 see [Cloudflare token rotation](https://developers.cloudflare.com/tunnel/reference/tunnel-tokens/).
 
-In Cloudflare's **VTT** tunnel, add a published application route for
-**vtt.kaeman.dev**, with service type **HTTP** and service URL **tabletop:18080**. Leave
-the path and HTTP Host Header override unset. The connector shares the app's
-Docker network; `localhost` inside it would refer to the connector itself.
+In your tunnel, add a published application route for your public hostname, with
+service type **HTTP** and service URL **tabletop:18080**. Leave the path and HTTP
+Host Header override unset unless your proxy routing requires otherwise. The
+connector shares the app's Docker network; its `localhost` refers to itself.
 
-Set `OAUTH2_REDIRECT_URL` in `compose/.env` to
-`https://vtt.kaeman.dev/auth/discord/callback` and register the identical URL in
-Discord's OAuth2 settings. Keep the existing client ID, secret, and administrator
-IDs configured. Start normal authenticated hosting from the repository root:
+For a placeholder hostname `board.example`, configure:
+
+```dotenv
+OAUTH2_REDIRECT_URL=https://board.example/auth/discord/callback
+TABLETOP_WEBSOCKET_ALLOWED_ORIGINS=https://board.example
+```
+
+Replace the hostname with your own; there is no application domain default.
+Register the identical callback URL in Discord. Keep client ID, secret, and
+administrator IDs configured. Start normal authenticated hosting from the
+repository root:
 
 ```sh
 ./compose/compose.sh -tunnel up -d
@@ -83,14 +93,51 @@ storage, combine `-host-data -tunnel`. After replacing a rotated token file, run
 Stop the connector with `./compose/compose.sh -tunnel stop cloudflared` before
 switching to development mode. The wrapper rejects combining `-dev` and `-tunnel`.
 
+### WebSocket origins
+
+Set `TABLETOP_WEBSOCKET_ALLOWED_ORIGINS` before normal startup, independently of
+OAuth configuration. It is a comma-separated list of trusted HTTPS browser
+origins, with no inferred/default domain. For example, replacing these placeholders:
+
+```dotenv
+TABLETOP_WEBSOCKET_ALLOWED_ORIGINS=https://board.example,https://alias.example:8443
+```
+
+- Each entry is only scheme, host, and optional port (1–65535): no callback path,
+  trailing slash, userinfo, query, fragment, wildcard, trailing-dot host, or IPv6 zone.
+  Use ASCII/punycode DNS names or IP addresses (IPv6 in brackets).
+- Entry whitespace is trimmed; empty entries/trailing commas and any invalid or
+  HTTP entry stop normal startup. Canonical duplicates collapse. There is no
+  fallback to the OAuth URL or the previous same-host-only check.
+- Scheme/host case, canonical IP forms, and default ports normalize: for example,
+  `https://BOARD.EXAMPLE:443` matches `https://board.example`; port 8443 is distinct.
+  Unlisted origins and malformed, repeated, empty-present or `null` Origin headers
+  are rejected with 403 at the upgrader, for all three board sockets.
+
+Missing Origin remains supported; authentication, membership, roles and limits
+still apply. Native clients can forge/omit Origin, so origin checks are not
+identity checks. Extra aliases permit socket handshakes only: they do not configure
+HTTP CORS, cross-origin cookies/forms, or a separate frontend.
+
+**Upgrade existing installations:** supply this variable and use an HTTPS browser
+URL/callback before restarting/recreating the service. Normal HTTP localhost
+browser sockets now fail; use local HTTPS or private explicit `-dev`. Save live
+maps before a restart; login sessions and unsaved live state do not survive it.
+
 ### Origin network and limits
 
-Compose publishes port 18080 only on `127.0.0.1`. A proxy or `cloudflared` running
-on the host can forward to `http://localhost:18080`. Players connect through the
-public HTTPS hostname; register that exact callback URL with Discord too.
-Preserve the public Host header when forwarding WebSockets so Origin validation
-works. A tunnel container should share the app's Docker network and forward to
-`tabletop:18080`; its own `localhost` refers to the tunnel container.
+Compose publishes port 18080 only on `127.0.0.1`. A host proxy can forward to
+`http://localhost:18080`; a tunnel container should share the app network and use
+`tabletop:18080`, not its own `localhost`. Players connect over public HTTPS/WSS;
+register the matching HTTPS callback with Discord.
+
+Forward Origin unchanged and support WebSocket upgrades. Preserve the public Host
+where needed for your proxy's routing, but **normal-mode origin validation does
+not use request Host, backend TLS, or forwarding headers to grant trust**. A
+listed HTTPS Origin works over internal HTTP; spoofing `X-Forwarded-Host` or
+`X-Forwarded-Proto` cannot make an unlisted Origin acceptable. Use the configured
+HTTPS URL in a browser and verify session-prefixed `wss://` handshakes return 101;
+local backend HTTP probes alone do not validate TLS or the live proxy.
 
 The app container is capped at 1 GiB RAM, one CPU, and 128 processes. Docker logs
 rotate at 10 MiB with three files retained. Upload decoding is limited to two
@@ -113,7 +160,7 @@ files are preserved. These bounds complement the [disk quota](containers.md#stor
 
 The file backup below covers artwork and local settings. Map/unit documents and
 status definitions live in MongoDB and require a separate database backup; see
-[MongoDB backup and restore](mongodb.md#imports-backups-and-limits).
+[MongoDB backup and restore](mongodb.md#initialization-backups-and-limits).
 
 Back up the default app volume:
 
@@ -145,7 +192,7 @@ export TABLETOP_MONGODB_CONFIG_VOLUME=tabletop-restored-mongodb-config
 Choose unused volume names and keep the database name used by the backup. Finish
 both restores successfully before starting the app. Restoring only the files
 would pair older artwork and session membership with the current database's
-map/unit documents. See [paired backup instructions](mongodb.md#imports-backups-and-limits).
+map/unit documents. See [paired backup instructions](mongodb.md#initialization-backups-and-limits).
 For an external MongoDB server, restore into a new database and configure
 `TABLETOP_MONGODB_URI` and `TABLETOP_MONGODB_DATABASE` before starting the app.
 

@@ -148,6 +148,122 @@ func TestSlowClientDoesNotDelayOtherPlayers(t *testing.T) {
 	}
 }
 
+func assertOriginHandshake(t *testing.T, endpoint string, headers http.Header, status int) {
+	t.Helper()
+	conn, response, err := websocket.DefaultDialer.Dial(endpoint, headers)
+	if response != nil {
+		defer response.Body.Close()
+	}
+	if conn != nil {
+		defer conn.Close()
+	}
+	if response == nil || response.StatusCode != status {
+		t.Fatalf("handshake response=%v error=%v, want status %d", response, err, status)
+	}
+	if status == http.StatusSwitchingProtocols {
+		if err != nil || conn == nil {
+			t.Fatalf("allowed handshake connection=%v error=%v", conn != nil, err)
+		}
+	} else if err == nil || conn != nil {
+		t.Fatalf("rejected handshake connection=%v error=%v", conn != nil, err)
+	}
+}
+
+func TestStrictWebSocketOrigins(t *testing.T) {
+	policy, err := NewOriginPolicy("https://board.example", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := NewWebSocketHandlerWithOriginPolicy(model.NewState(), policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	ws.RegisterRoutes(mux)
+	server := newTestServer(t, mux)
+	t.Cleanup(ws.Close)
+	for _, path := range []string{"/ws/updateServer", "/ws/updatePosForClients", "/ws/updateUnitsForClients"} {
+		t.Run(path, func(t *testing.T) {
+			endpoint := "ws" + strings.TrimPrefix(server.URL, "http") + path
+			for _, test := range []struct {
+				name    string
+				headers http.Header
+				status  int
+			}{
+				{"absent", nil, 101},
+				{"approved over HTTP backend", http.Header{"Origin": {"https://board.example"}}, 101},
+				{"case default port", http.Header{"Origin": {"HTTPS://BOARD.EXAMPLE:443"}}, 101},
+				{"foreign", http.Header{"Origin": {"https://foreign.example"}}, 403},
+				{"HTTP", http.Header{"Origin": {"http://board.example"}}, 403},
+				{"wrong port", http.Header{"Origin": {"https://board.example:8443"}}, 403},
+				{"empty", http.Header{"Origin": {""}}, 403},
+				{"null", http.Header{"Origin": {"null"}}, 403},
+				{"malformed", http.Header{"Origin": {"https://%"}}, 403},
+				{"repeated", http.Header{"Origin": {"https://board.example", "https://board.example"}}, 403},
+				{"comma list", http.Header{"Origin": {"https://board.example,https://board.example"}}, 403},
+				{"userinfo", http.Header{"Origin": {"https://user@board.example"}}, 403},
+				{"path", http.Header{"Origin": {"https://board.example/"}}, 403},
+				{"query", http.Header{"Origin": {"https://board.example?"}}, 403},
+				{"fragment", http.Header{"Origin": {"https://board.example#"}}, 403},
+				{"forwarded spoof", http.Header{"Origin": {"https://foreign.example"}, "X-Forwarded-Host": {"board.example"}, "X-Forwarded-Proto": {"https"}}, 403},
+			} {
+				t.Run(test.name, func(t *testing.T) {
+					assertOriginHandshake(t, endpoint, test.headers, test.status)
+				})
+			}
+		})
+	}
+}
+
+func TestStrictWebSocketOriginRejectionRecovery(t *testing.T) {
+	for _, path := range []string{"/ws/updateServer", "/ws/updatePosForClients", "/ws/updateUnitsForClients"} {
+		t.Run(path, func(t *testing.T) {
+			policy, err := NewOriginPolicy("https://board.example", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ws, err := NewWebSocketHandlerWithOriginPolicy(model.NewState(), policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mux := http.NewServeMux()
+			ws.RegisterRoutes(mux)
+			server := newTestServer(t, mux)
+			t.Cleanup(ws.Close)
+			endpoint := "ws" + strings.TrimPrefix(server.URL, "http") + path
+			for range cap(ws.socketSlots) + 1 {
+				assertOriginHandshake(t, endpoint, http.Header{"Origin": {"https://foreign.example"}}, 403)
+			}
+			assertOriginHandshake(t, endpoint, http.Header{"Origin": {"https://board.example"}}, 101)
+		})
+	}
+}
+
+func TestDevelopmentWebSocketOrigins(t *testing.T) {
+	policy, err := NewOriginPolicy("ignored", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := NewWebSocketHandlerWithOriginPolicy(model.NewState(), policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	ws.RegisterRoutes(mux)
+	server := newTestServer(t, mux)
+	t.Cleanup(ws.Close)
+	for _, path := range []string{"/ws/updateServer", "/ws/updatePosForClients", "/ws/updateUnitsForClients"} {
+		t.Run(path, func(t *testing.T) {
+			endpoint := "ws" + strings.TrimPrefix(server.URL, "http") + path
+			assertOriginHandshake(t, endpoint, nil, 101)
+			assertOriginHandshake(t, endpoint, http.Header{"Origin": {server.URL}}, 101)
+			assertOriginHandshake(t, endpoint, http.Header{"Origin": {"https" + strings.TrimPrefix(server.URL, "http")}}, 101)
+			assertOriginHandshake(t, endpoint, http.Header{"Origin": {"http://foreign.example"}}, 403)
+			assertOriginHandshake(t, endpoint, http.Header{"Origin": {server.URL + "/"}}, 403)
+		})
+	}
+}
+
 func TestWebSocketOrigins(t *testing.T) {
 	ws := NewWebSocketHandler(model.NewState())
 	mux := http.NewServeMux()
