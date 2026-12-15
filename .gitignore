@@ -20,3 +20,6 @@
 # Compose runtime secrets.
 /compose/secrets/
 /backups/
+
+# Generated Shapes exploration snapshots.
+/.shapes/
