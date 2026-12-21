@@ -1,24 +1,51 @@
 # Public hosting and server access
 
-Normal startup requires OAuth configuration, `TABLETOP_ADMIN_USER_IDS`, and
-`TABLETOP_WEBSOCKET_ALLOWED_ORIGINS` in `compose/.env`. Set administrator IDs to a
-comma-separated list of numeric Discord user IDs, not display names. Administrators can sign in without an
+Keep the unauthenticated board private. For [Discord](setup-discord.md), forward
+HTTPS traffic to `127.0.0.1:18080` on the Docker host or the port selected by
+`TABLETOP_PORT`. Preserve the public `Host` and browser `Origin`, set
+`X-Forwarded-Proto: https` and enable WebSocket upgrades.
+
+For [Keycloak](setup-keycloak.md), replace the local URLs and certificates before
+publishing through a tunnel or reverse proxy. Configure public HTTPS
+addresses for both the board and Keycloak, a matching Keycloak hostname and OIDC
+issuer, exact client callback/logout URLs, and the board's allowed WebSocket
+origins. Both browsers and the app must reach and trust the issuer. Set the
+proxy's upstream TLS trust and routing correctly; do not disable certificate
+verification. Existing realms need their saved client URLs updated explicitly.
+For a production service, use Keycloak production mode and a supported external
+database, not the example's `start-dev` setup; the [standalone broker configuration](containers.md#standalone-keycloak)
+is one provided option. Restrict administrative routes as described below.
+
+## Server access and invitations
+
+The [production Compose deployment](containers.md#start-the-app) requires
+[provider settings](authentication.md),
+`TABLETOP_ADMIN_USER_IDS` and `TABLETOP_WEBSOCKET_ALLOWED_ORIGINS` in `compose/.env`.
+List at least one admin: numeric Discord
+IDs or exact raw [OIDC subjects](authentication.md#administrator-identities),
+comma-separated, not display names. Administrators can sign in without an
 invitation and use **Invite players** in the lobby. Server administration does
 not grant GM privileges in another user's tabletop.
 
-Each generated invitation link admits one new Discord account and expires after
+Each generated invitation link admits one new account and expires after
 seven days. Share it privately. Only its hash is persisted, so the link is shown
 once. Admins can revoke pending invitations. Admitted players are stored in
 `access.json` in the active data directory and can return without another
 invitation. Default Compose stores it at `/app/data/access.json` in the app's
 named volume; the repository-root `data/` is used only for a host process started
 there or the host-data override. See
-[deployment storage locations](containers.md#persistent-data). Existing game
-membership does not automatically enroll someone in the server: invite existing
-players once after this change. There are at most 256 admitted accounts and
-100 pending invitations. Game membership still requires its separate join code.
+[deployment storage locations](containers.md#persistent-data).
+
+Server admission and board membership are separate. Players need a board’s
+join code to join it. The server supports up to 256 admitted accounts and
+100 pending invitations.
 
 ## Explicit development mode
+
+With authentication and WebSocket origin variables unset, `go run .` or `./main`
+serves the unauthenticated board on `127.0.0.1:18080` only. `go run . -dev` or `./main -dev`
+forces that board even with authentication configured and listens on all
+interfaces. Keep it private; never route it through a public tunnel.
 
 Docker Compose itself cannot accept custom flags. The repository wrapper accepts
 `-dev` and loads the development override, passing `-dev` to the app:
@@ -34,10 +61,8 @@ separate volume, omits OAuth settings/secret mounts, and ignores
 `TABLETOP_WEBSOCKET_ALLOWED_ORIGINS`. Present Origin headers must be valid HTTP(S)
 origins matching the request host/effective port; missing Origin remains allowed.
 Use normal `./compose/compose.sh up -d` to return to authenticated operation, with
-complete OAuth and HTTPS-origin configuration. For a host process, use
-`go run . -dev` or `./main -dev`. Keep this HTTP mode private; never route the
-development board through a public tunnel. Authenticated local testing needs
-local HTTPS instead of an HTTP localhost browser URL.
+complete OAuth and HTTPS-origin configuration. For real local sign-in use the
+[Keycloak demo](setup-keycloak.md) instead.
 
 ## Network and resource limits
 
@@ -73,12 +98,14 @@ connector shares the app's Docker network; its `localhost` refers to itself.
 For a placeholder hostname `board.example`, configure:
 
 ```dotenv
-OAUTH2_REDIRECT_URL=https://board.example/auth/discord/callback
+AUTH_REDIRECT_URL=https://board.example/auth/discord/callback
 TABLETOP_WEBSOCKET_ALLOWED_ORIGINS=https://board.example
 ```
 
 Replace the hostname with your own; there is no application domain default.
-Register the identical callback URL in Discord. Keep client ID, secret, and
+Register the identical callback URL in Discord. For OIDC, use the registered
+board callback (e.g. `/auth/oidc/callback`) and [issuer settings](authentication.md#openid-connect-oidc)
+instead. This tunnel doesn't publish a separate broker. Keep client ID, secret, and
 administrator IDs configured. Start normal authenticated hosting from the
 repository root:
 
@@ -93,9 +120,29 @@ storage, combine `-host-data -tunnel`. After replacing a rotated token file, run
 Stop the connector with `./compose/compose.sh -tunnel stop cloudflared` before
 switching to development mode. The wrapper rejects combining `-dev` and `-tunnel`.
 
+### Keycloak proxy
+
+For the [optional broker](containers.md#standalone-keycloak), terminate trusted
+HTTPS at a separate hostname such as `auth.example`. Route only that host to
+`http://127.0.0.1:18081` from a trusted host proxy. Keep the backend, management
+port 9000, metrics, health checks and PostgreSQL private. Restrict admin console
+and API access to operators, e.g. via VPN. Prefer a public allowlist for the
+chosen realm (`/realms/games/…`) and `/resources/…`; deny other paths including
+`/admin/` and the master realm. Keep the operator route on trusted HTTPS too.
+
+Reject unexpected hosts. Strip incoming `Forwarded` and `X-Forwarded-*` headers;
+set `Host` and `X-Forwarded-Host` to the public broker authority,
+`X-Forwarded-Proto: https`, `X-Forwarded-Port` to the external port and
+`X-Forwarded-For` to the verified client address. **Overwrite**, don't append.
+Set `KEYCLOAK_PROXY_TRUSTED_ADDRESSES` narrowly to the proxy source IP(s) or
+CIDRs actually seen at the broker. A bridge gateway may represent multiple
+callers; prevent untrusted local or container access, not just external traffic.
+Verify the public issuer from both networks and confirm public admin requests
+are denied. See [Keycloak proxy guidance](https://www.keycloak.org/server/reverseproxy).
+
 ### WebSocket origins
 
-Set `TABLETOP_WEBSOCKET_ALLOWED_ORIGINS` before normal startup, independently of
+Set `TABLETOP_WEBSOCKET_ALLOWED_ORIGINS` before authenticated startup, independently of
 OAuth configuration. It is a comma-separated list of trusted HTTPS browser
 origins, with no inferred/default domain. For example, replacing these placeholders:
 
@@ -107,8 +154,8 @@ TABLETOP_WEBSOCKET_ALLOWED_ORIGINS=https://board.example,https://alias.example:8
   trailing slash, userinfo, query, fragment, wildcard, trailing-dot host, or IPv6 zone.
   Use ASCII/punycode DNS names or IP addresses (IPv6 in brackets).
 - Entry whitespace is trimmed; empty entries/trailing commas and any invalid or
-  HTTP entry stop normal startup. Canonical duplicates collapse. There is no
-  fallback to the OAuth URL or the previous same-host-only check.
+  HTTP entry stop authenticated startup. Canonical duplicates collapse. The OAuth
+  callback URL does not grant WebSocket access.
 - Scheme/host case, canonical IP forms, and default ports normalize: for example,
   `https://BOARD.EXAMPLE:443` matches `https://board.example`; port 8443 is distinct.
   Unlisted origins and malformed, repeated, empty-present or `null` Origin headers
@@ -119,17 +166,15 @@ still apply. Native clients can forge/omit Origin, so origin checks are not
 identity checks. Extra aliases permit socket handshakes only: they do not configure
 HTTP CORS, cross-origin cookies/forms, or a separate frontend.
 
-**Upgrade existing installations:** supply this variable and use an HTTPS browser
-URL/callback before restarting/recreating the service. Normal HTTP localhost
-browser sockets now fail; use local HTTPS or private explicit `-dev`. Save live
-maps before a restart; login sessions and unsaved live state do not survive it.
+Authenticated boards require HTTPS even for localhost browser sockets. Save
+live maps before a restart; login sessions and unsaved live state do not survive it.
 
 ### Origin network and limits
 
-Compose publishes port 18080 only on `127.0.0.1`. A host proxy can forward to
+The production app publishes port 18080 only on `127.0.0.1`. A host proxy can forward to
 `http://localhost:18080`; a tunnel container should share the app network and use
 `tabletop:18080`, not its own `localhost`. Players connect over public HTTPS/WSS;
-register the matching HTTPS callback with Discord.
+register the matching HTTPS callback with the selected provider.
 
 Forward Origin unchanged and support WebSocket upgrades. Preserve the public Host
 where needed for your proxy's routing, but **normal-mode origin validation does
@@ -207,3 +252,42 @@ For the host-data override, export `TABLETOP_HOST_DATA=1`, `TABLETOP_UID`, and
 `TABLETOP_GID` before using the wrapper or backup scripts; the helper uses the
 same bind mount. Restore still requires an empty host data directory.
 Development and host-data modes cannot be combined.
+
+### Broker recovery
+
+Neither backup above covers Keycloak. Before upgrading, retain its image
+versions, Compose file, DNS/proxy settings, provider extensions, broker.env,
+secret files and app client configuration securely. Back up PostgreSQL
+separately; a realm export alone isn't a database backup. Example with the
+[broker shell helper](containers.md#publish-and-start-the-broker), during a
+sign-in maintenance window:
+
+```sh
+(
+  set -eu
+  umask 077
+  backup=$(mktemp "$HOME/keycloak.XXXXXXXX")
+  broker exec -T postgres pg_dump -U postgres -d keycloak -Fc > "$backup"
+  broker exec -T postgres pg_restore --list < "$backup" > /dev/null
+  printf 'Keycloak archive: %s\n' "$backup"
+)
+```
+
+Protect the archive like a credential, encrypt off-host copies and test a
+restore. This dump covers the database, not cluster roles. To roll back a
+failed upgrade, stop the broker with `broker down`, retaining the old volume.
+On an isolated recovery host with **empty** project storage, use the matching
+Compose file, compatible pre-upgrade images and original secrets. Define the
+same helper there. Initialization creates the matching DB role and database;
+restore before starting Keycloak:
+
+```sh
+broker up -d --wait postgres
+broker exec -T postgres pg_restore --exit-on-error -U postgres -d keycloak < /secure/keycloak.dump
+```
+
+Use your actual archive path. Only after a successful restore run `broker up -d`.
+Keep the original public hostname, realm, proxy trust and client configuration;
+never point an older image at an upgraded database. Verify exact issuer,
+unchanged client subjects, fresh local and upstream sign-in and board ownership
+before switching traffic.

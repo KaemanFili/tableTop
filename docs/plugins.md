@@ -128,6 +128,8 @@ names or exceed the combined 256-definition limit.
 
 Back up application data, MongoDB when enabled, and all exact referenced plugin
 folders together. External plugin mounts are not included in data-only backup
-scripts. Restore these folders before serving dependent tabletops. Old imported
-session data and old pending-import recovery are not migrated by this change;
-start with new tabletops. No existing data is deleted automatically.
+scripts. Restore these folders before serving dependent tabletops.
+
+Sessions with imported plugin defaults or pending imports are unsupported.
+Create new tabletops bound to an installed plugin version. Existing data is not
+deleted automatically.

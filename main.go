@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"tableTop/main/internal/app/model"
@@ -25,9 +24,10 @@ func main() {
 }
 
 func run() error {
-	dev := flag.Bool("dev", false, "enable the unauthenticated local development board")
+	dev := flag.Bool("dev", false, "force the unauthenticated development board, ignoring authentication settings")
 	flag.Parse()
-	originPolicy, err := configureSocketOriginPolicy(*dev)
+	private, addr := startupMode(*dev)
+	originPolicy, err := configureSocketOriginPolicy(private)
 	if err != nil {
 		return fmt.Errorf("configure WebSocket origins: %w", err)
 	}
@@ -35,7 +35,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("configure storage limits: %w", err)
 	}
-	authentication, err := configureAuthentication(*dev, "data", limits)
+	authentication, err := configureAuthentication(private, "data", limits)
 	if err != nil {
 		return fmt.Errorf("configure server access: %w", err)
 	}
@@ -61,7 +61,7 @@ func run() error {
 		return err
 	}
 	server := &http.Server{
-		Addr:              ":18080",
+		Addr:              addr,
 		Handler:           handlers.Guard(handler),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       60 * time.Second,
@@ -70,6 +70,26 @@ func run() error {
 		MaxHeaderBytes:    32 << 10,
 	}
 	return server.ListenAndServe()
+}
+
+// Only an unconfigured host defaults to the private board. Even partial or
+// legacy auth settings must go through validation, never bypass sign-in.
+func startupMode(forceDev bool) (private bool, addr string) {
+	if forceDev {
+		// Compose publishes this container listener on host loopback only.
+		return true, ":18080"
+	}
+	for _, key := range []string{
+		"TABLETOP_AUTH_PROVIDER", "TABLETOP_ADMIN_USER_IDS", "TABLETOP_WEBSOCKET_ALLOWED_ORIGINS",
+		"AUTH_CLIENT_ID", "AUTH_CLIENT_SECRET", "AUTH_CLIENT_SECRET_FILE", "AUTH_REDIRECT_URL",
+		"OIDC_ISSUER_URL", "OIDC_DISPLAY_NAME", "OIDC_ALLOW_HTTP",
+		"OAUTH2_CLIENT_ID", "OAUTH2_CLIENT_SECRET", "OAUTH2_CLIENT_SECRET_FILE", "OAUTH2_REDIRECT_URL",
+	} {
+		if _, configured := os.LookupEnv(key); configured {
+			return false, ":18080"
+		}
+	}
+	return true, "127.0.0.1:18080"
 }
 
 func connectMongoStore() (*persistence.MongoStore, error) {
@@ -143,7 +163,7 @@ func registerDevelopmentRoutes(mux *http.ServeMux, store persistence.LibraryStor
 	handlers.NewEndpointHandler(state, sockets, library, maps).RegisterRoutes(mux)
 	sockets.RegisterRoutes(mux)
 	sockets.StartPositionBroadcast()
-	log.Print("Explicit -dev mode: running the unauthenticated development board.")
+	log.Print("Running the unauthenticated board. Anyone with access can select GM mode.")
 	return nil
 }
 
@@ -151,7 +171,7 @@ func configureAuthentication(dev bool, dir string, limits *persistence.StorageLi
 	if dev {
 		return nil, nil
 	}
-	admins := strings.FieldsFunc(os.Getenv("TABLETOP_ADMIN_USER_IDS"), func(r rune) bool { return r == ',' || r == ' ' || r == '\n' })
+	admins := auth.AdministratorIDsFromEnvironment()
 	access, err := persistence.NewAccessLibrary(dir, admins, limits)
 	if err != nil {
 		return nil, err
@@ -161,7 +181,7 @@ func configureAuthentication(dev bool, dir string, limits *persistence.StorageLi
 		return nil, err
 	}
 	if manager == nil {
-		return nil, fmt.Errorf("authentication is required; configure OAuth settings, or explicitly use -dev for a local development board")
+		return nil, fmt.Errorf("incomplete authentication configuration; check provider and OAuth settings")
 	}
 	return manager, nil
 }

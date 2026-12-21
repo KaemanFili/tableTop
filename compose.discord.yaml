@@ -1,0 +1,58 @@
+name: tabletop-local-discord
+
+services:
+  mongo:
+    extends:
+      file: compose/compose.yaml
+      service: mongo
+
+  tabletop:
+    build:
+      context: .
+      dockerfile: compose/Dockerfile
+    # The existing external HTTPS proxy/tunnel forwards to this HTTP backend.
+    ports:
+      - "127.0.0.1:${TABLETOP_PORT:-18080}:18080"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks: [default, database]
+    environment:
+      TABLETOP_MONGODB_URI: mongodb://mongo:27017
+      TABLETOP_MONGODB_DATABASE: tabletop
+      TABLETOP_AUTH_PROVIDER: discord
+      AUTH_CLIENT_ID: "${DISCORD_CLIENT_ID:?Set DISCORD_CLIENT_ID to the Discord application ID}"
+      AUTH_CLIENT_SECRET_FILE: /run/secrets/discord_client_secret
+      AUTH_REDIRECT_URL: "${AUTH_REDIRECT_URL:?Set AUTH_REDIRECT_URL to your public HTTPS Discord callback URL}"
+      TABLETOP_ADMIN_USER_IDS: "${DISCORD_ADMIN_USER_IDS:?Set DISCORD_ADMIN_USER_IDS to comma-separated Discord user IDs}"
+      TABLETOP_WEBSOCKET_ALLOWED_ORIGINS: "${TABLETOP_WEBSOCKET_ALLOWED_ORIGINS:?Set TABLETOP_WEBSOCKET_ALLOWED_ORIGINS to your public HTTPS origin}"
+    volumes:
+      - tabletop-data:/app/data
+      # Must be readable by UID 10001. Never create a directory for a missing file.
+      - type: bind
+        source: ./secrets/discord_client_secret
+        target: /run/secrets/discord_client_secret
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    restart: unless-stopped
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 128
+    logging:
+      driver: local
+
+networks:
+  default:
+  database:
+    internal: true
+
+volumes:
+  mongodb-data:
+  mongodb-config:
+  tabletop-data:

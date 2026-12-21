@@ -1,13 +1,26 @@
 # tableTop
-ttrpg table top tool meant to run in browser
+
+A virtual tabletop for playing tabletop RPGs in your browser.
+
+## Run with Docker Compose
+
+| Setup guide | What it runs |
+| --- | --- |
+| [No sign-in](docs/setup-local.md) | A private single board with no accounts or proxy. |
+| [Discord](docs/setup-discord.md) | Discord sign-in behind your HTTPS proxy or tunnel. |
+| [Keycloak](docs/setup-keycloak.md) | Local accounts and single sign-on with Keycloak and HTTPS included. |
+| [Production](docs/containers.md#start-the-app) | Discord or OpenID Connect with backup and restore utilities. |
+
+All four deployments include [MongoDB](docs/mongodb.md) and keep their data in separate Docker volumes.
 
 ## Development
 
-Requires Go 1.27.1 or newer. Run the development board from the project root with `go run . -dev`,
-then open `http://localhost:18080/` (or `http://127.0.0.1:18080/`). To use the
-executable, rebuild with `go build -o main .`, then run `./main` from the project
-root with `./main -dev`. Restart a running server after rebuilding; replacing the executable does
-not update the running process.
+Requires Go 1.27.1 or newer. From the project root, run `go run .` or build
+with `go build -o main .` and run `./main`. With authentication and WebSocket origin
+variables unset (not blank), this starts a board without sign-in at `http://127.0.0.1:18080/`
+(loopback only). Explicit [`-dev`](docs/public-hosting.md#explicit-development-mode)
+forces the board without sign-in and listens on all interfaces. Restart the
+server after rebuilding.
 
 Use `go fix ./...` to apply Go's automated source modernizations, then
 `go fmt ./...` to format the code. Validate changes with `go test -race ./...`
@@ -22,75 +35,24 @@ project assets without changing the process working directory.
 HTMX 2.0.11 is vendored in `static/vendor/`, including its license and checksum.
 The app serves it locally; dependency updates are explicit.
 
-## Containers
+For authenticated local tests, follow the [Keycloak setup guide](docs/setup-keycloak.md).
 
-Run `./compose/rebuild.sh` to rebuild both the local `main` executable and the
-Docker image. The script works from any working directory and stops on failure.
+## Sign-in
 
-Set OAuth settings, administrator IDs, and `TABLETOP_WEBSOCKET_ALLOWED_ORIGINS`
-in `compose/.env`, and prepare `compose/secrets/oauth2_client_secret` using the
-[container setup guide](docs/containers.md). The client secret is mounted as a file;
-runtime credentials stay outside the image and Git. Run
-`docker compose -f compose/compose.yaml up --build -d`, then open your configured
-HTTPS URL through a TLS-terminating proxy. Port 18080 is the internal HTTP backend,
-not a normal-mode HTTP browser entry point.
-Compose includes MongoDB with persistent volumes; the app uses it by default.
-Artwork and local settings persist in the app volume. See [container setup](docs/containers.md) for
-requirements, configuration updates, and using your existing host data directory.
-Storage defaults to 5 GiB total and 512 MiB per tabletop; the container guide
-explains how to configure these limits.
-Normal startup requires OAuth, `TABLETOP_ADMIN_USER_IDS`, and a nonempty HTTPS
-origin list. Administrators invite players through the lobby's **Invite players**
-link. Run `./compose/compose.sh -dev up --build -d` for a private, unauthenticated
-HTTP development board using a separate volume. See
-[public hosting](docs/public-hosting.md) for origin configuration, limits, and backups.
+With credentials configured, omitting `TABLETOP_AUTH_PROVIDER` selects Discord.
+For [OpenID Connect](docs/authentication.md#openid-connect-oidc), set
+`TABLETOP_AUTH_PROVIDER=oidc`. Incomplete authentication settings stop startup. Use an existing issuer or run the
+[optional Keycloak broker](docs/containers.md#standalone-keycloak) separately.
+Switching providers creates separate accounts, even for Discord through Keycloak.
 
-## WebSocket origins and production checklist
-
-Normal startup requires an explicit comma-separated list of trusted HTTPS origins:
-
-```sh
-export TABLETOP_WEBSOCKET_ALLOWED_ORIGINS='https://board.example'
-```
-
-Use origins only: no path, trailing slash, query, fragment, credentials, or
-wildcards. Include a non-default public port when applicable. Missing or invalid
-configuration stops normal startup. Browser Origin headers must match a listed
-scheme, host, and effective port; empty, malformed, repeated, and `null` values
-are rejected. Origin checks do not trust the backend Host, TLS state, or forwarded
-headers. Explicit `-dev` instead accepts valid same-host/effective-port HTTP(S)
-origins and ignores the allowlist; never expose this unauthenticated mode publicly.
-Clients without an Origin header remain supported in both modes.
-
-Before production:
-
-- Serve the public app over HTTPS and connect sockets over WSS.
-- Configure the reverse proxy to support WebSocket upgrades and forward Origin
-  unchanged. Preserve the public Host where required for proxy routing; it does
-  not grant origin trust in normal mode. Internal proxy-to-app HTTP is supported.
-- Set the trusted-origin list in the server environment or `compose/.env`, and
-  recreate the container after configuration changes.
-- Keep authentication, tabletop membership, and role checks on socket endpoints.
-  Non-browser clients can forge or omit Origin; origin checks are not authentication.
-
-This policy applies to all three WebSocket endpoints, including lazily loaded
-session boards. It validates handshakes, not ordinary HTTP CORS, and does not
-by itself enable cross-origin cookies, forms, or a separate frontend. See
-[WebSocket origin rules](docs/public-hosting.md#websocket-origins) for matching
-and deployment details.
-
-## Discord sign-in
-
-Players use **Sign in with Discord**, then create or join a tabletop session.
+Admitted players sign in, then create or join a tabletop session.
 The creator is its GM; joining users are players. Each session has an independent
 board and libraries. Owners can use **Delete tabletop** in the lobby, review the
 confirmation page, and permanently remove a tabletop. Deletion disconnects its
 players and removes its saved maps, units, and uploaded artwork. If cleanup fails,
-only the owner sees the pending entry and can retry deletion. See [Discord setup and sessions](docs/authentication.md) for
-the one-time application credentials and redirect URL configuration.
-
-With Discord configured, session ownership controls GM access. Explicit `-dev`
-mode enables the local development board.
+only the owner sees the pending entry and can retry deletion. See
+[authentication and sessions](docs/authentication.md) for application credentials,
+redirect URLs and invitations.
 
 ### Player preferences and hotkeys
 
@@ -120,7 +82,7 @@ Account preferences are stored atomically in `data/preferences.json`, alongside
 local membership settings, including when MongoDB stores map/unit libraries.
 They count toward the server's file quota, not an individual tabletop's quota,
 and are included in existing data-directory backups. Deleting a tabletop does
-not delete account preferences. Unauthenticated `-dev` mode has no account
+not delete account preferences. The unauthenticated board has no account
 preferences.
 
 ## Structure
@@ -128,7 +90,7 @@ preferences.
 - `main.go`: application entrypoint and route wiring.
 - `internal/app/model`: board state, token/map definitions, validation, and board limits.
 - `internal/app/persistence`: file and MongoDB storage, libraries, invitations, and membership.
-- `internal/auth`: provider-independent sign-in, Discord profiles, and login sessions.
+- `internal/auth`: Discord and OIDC sign-in, profiles, and login sessions.
 - `internal/handlers`: board HTTP endpoints and WebSocket handling.
 - `internal/tables`: tabletop lifecycle, membership checks, and request scoping.
 - `internal/plugins`: plugin discovery, validation, and content loading.
@@ -217,11 +179,11 @@ Loading a map or reopening a board centers the map in each viewer's screen.
 Panning stays local to that viewer, and updates or saves of the same background
 preserve their view. Maps, tokens, and drawings keep their shared board coordinates.
 
-In private `-dev`, open `http://localhost:18080/?gm=true` to show the **GM** button below the utilities.
+On the private board, open `http://127.0.0.1:18080/?gm=true` to show the **GM** button below the utilities.
 GM fog controls appear beneath it. Click **GM** to hide or show its map and fog
 controls, including an open map editor. This affects only your browser and
 preserves the selected tool and any form input. Without `gm=true`, GM controls are omitted
-from the page. This URL flag selects GM mode only in explicit unauthenticated `-dev`.
+from the page. This URL flag selects GM mode only on the unauthenticated board.
 Authenticated sessions assign the GM role to their creator.
 
 The GM controls include a square folded-map button with a **Map Options** tooltip.
@@ -368,7 +330,7 @@ to leave it. Form errors preserve the name, type, size, and image framing; an im
 [MongoDB storage](docs/mongodb.md) stores map and unit definitions as documents,
 embeds each saved board in its map, and reads status names and colors from a
 status additions document. Plugin defaults are read directly from retained
-version folders. Compose enables MongoDB by default; for a host process, set
+version folders. Docker Compose enables MongoDB by default; for a host process, set
 `TABLETOP_MONGODB_URI` to enable it. New tabletops initialize empty owned libraries.
 Artwork stays in the data directory. The following file-storage details apply
 when MongoDB is not configured.
@@ -378,11 +340,10 @@ in `data/images/`. The directory is created automatically and excluded from Git.
 Keep the entire `data` directory to preserve the library across server restarts
 or to back it up. Run one server process per data directory.
 
-For browsers, normal-mode WebSockets validate the HTTPS page origin against
+For authenticated boards, browser WebSockets validate the HTTPS page origin against
 `TABLETOP_WEBSOCKET_ALLOWED_ORIGINS`, a comma-separated list with no domain default.
-Missing or invalid configuration stops startup. Plain HTTP localhost browser
-boards require private `-dev`, which ignores this variable and accepts same-host
-HTTP(S) origins. Clients without an Origin header remain supported; origin checks
+Missing or invalid origins stop authenticated startup. The unauthenticated
+board accepts same-host HTTP(S) origins. Clients without an Origin header remain supported; origin checks
 never replace authentication or tabletop membership. See
 [WebSocket origin rules](docs/public-hosting.md#websocket-origins).
 Each socket write has a two-second deadline, and stalled broadcast clients are
@@ -435,3 +396,8 @@ Sizes persist with the library and are retained when tokens move or reload.
 Choose one installed plugin version when creating a tabletop. Its defaults stay
 read-only; tabletop additions and copies are persisted separately. See
 [plugin deployment](docs/plugins.md) and the [plugin spec](spec/plugin-system-spec.md).
+
+## License
+
+tableTop is licensed under the [MIT License](LICENSE). Third-party components
+retain their respective licenses.

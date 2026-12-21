@@ -3,9 +3,13 @@ services:
     command: ["-dev"]
     environment:
       TABLETOP_WEBSOCKET_ALLOWED_ORIGINS: ""
-      OAUTH2_CLIENT_ID: ""
-      OAUTH2_REDIRECT_URL: ""
-      OAUTH2_CLIENT_SECRET_FILE: ""
+      TABLETOP_AUTH_PROVIDER: ""
+      OIDC_ISSUER_URL: ""
+      OIDC_DISPLAY_NAME: ""
+      OIDC_ALLOW_HTTP: ""
+      AUTH_CLIENT_ID: ""
+      AUTH_REDIRECT_URL: ""
+      AUTH_CLIENT_SECRET_FILE: ""
       TABLETOP_ADMIN_USER_IDS: ""
       TABLETOP_MONGODB_DATABASE: "${TABLETOP_DEV_MONGODB_DATABASE:-tabletop_dev}"
     secrets: !reset []

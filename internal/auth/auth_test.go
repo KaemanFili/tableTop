@@ -7,12 +7,15 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"tableTop/main/internal/app/persistence"
 )
 
 func testManager(t *testing.T) (*Manager, *http.ServeMux) {
@@ -212,6 +215,122 @@ func TestMiddlewareDeniesAnonymousMutationSocketsAndCrossOrigin(t *testing.T) {
 	}
 }
 
+func TestAuthorizationRedirectPrivacy(t *testing.T) {
+	for _, provider := range []string{"Discord", "OpenID Connect"} {
+		for _, destination := range []string{"external", "same-origin"} {
+			t.Run(provider+"/"+destination, func(t *testing.T) {
+				var m *Manager
+				if provider == "Discord" {
+					m, _ = testManager(t)
+				} else {
+					m = newOIDCFixture(t).manager(t)
+				}
+				if destination == "same-origin" {
+					m.oauth.Endpoint.AuthURL = m.origin + "/authorize"
+				}
+				params := "?invite=private-invitation&next=%2Fsessions%2Fprivate-board%2F"
+				page := serveAuth(m, httptest.NewRequest("GET", m.origin+"/login"+params, nil))
+				if page.Code != 200 || page.Header().Get("Referrer-Policy") != "same-origin" || !strings.Contains(page.Body.String(), "Sign in with "+provider) {
+					t.Fatal("unexpected login page or referrer policy")
+				}
+				request := httptest.NewRequest("GET", m.origin+m.loginPath+params, nil)
+				request.Header.Set("Referer", m.origin+"/login"+params)
+				start := serveAuth(m, request)
+				location := start.Header().Get("Location")
+				target, err := url.Parse(location)
+				if err != nil || start.Code != 302 || start.Header().Get("Referrer-Policy") != "no-referrer" || target.Scheme+"://"+target.Host+target.Path != m.oauth.Endpoint.AuthURL {
+					t.Fatal("unexpected authorization redirect or referrer policy")
+				}
+				query := target.Query()
+				if query.Has("invite") || query.Has("next") || strings.Contains(location, "private-invitation") || strings.Contains(location, "private-board") {
+					t.Fatal("redirect exposed private login data")
+				}
+				attempt := m.states[query.Get("state")]
+				if attempt.Invite != "private-invitation" || attempt.ReturnTo != "/sessions/private-board/" {
+					t.Fatal("login attempt did not preserve private data")
+				}
+				if provider == "Discord" && (query.Has("nonce") || query.Has("code_challenge") || query.Has("code_challenge_method") || attempt.Nonce != "" || attempt.Verifier != "") {
+					t.Fatal("OIDC parameters present in Discord login")
+				}
+				form := httptest.NewRequest("POST", m.origin+"/auth/logout", nil)
+				form.Header.Set("Origin", m.origin)
+				if result := serveAuth(m, form); result.Code != 303 || result.Header().Get("Referrer-Policy") != "same-origin" {
+					t.Fatal("form referrer policy changed")
+				}
+			})
+		}
+	}
+}
+
+func TestSafeBoardReturn(t *testing.T) {
+	discord := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/token" {
+			r.ParseForm()
+			if r.PostForm.Has("code_verifier") {
+				t.Error("unexpected PKCE in Discord exchange")
+			}
+			w.Write([]byte(`{"access_token":"token","token_type":"Bearer"}`))
+			return
+		}
+		w.Write([]byte(`{"id":"123","username":"player"}`))
+	}))
+	defer discord.Close()
+	for _, test := range []struct{ next, safe string }{
+		{"/sessions/ABCD/", "/sessions/ABCD/"},
+		{"/sessions/%41BCD//menu/?x=a%20b", "/sessions/ABCD/menu/?x=a%20b"},
+		{"/sessions%2FABCD%2F", "/sessions/ABCD/"},
+		{"/sessions/ABCD/board?mode=view", "/sessions/ABCD/board?mode=view"},
+		{"/sessions/../admin/invites", ""},
+		{"/sessions/./ABCD/", ""},
+		{"/sessions/ABCD/../other/", ""},
+		{"/sessions/%2e%2E/logout", ""},
+		{"/sessions/ABCD%2f.%2E%2F..%2fadmin", ""},
+		{"/sessions/%2E/local", ""},
+		{"/sessions/%252e%252e/other", ""},
+		{"/sessions/%5c..%5cadmin", ""},
+		{"//foreign.example/sessions/ABCD/", ""},
+		{"https://foreign.example/sessions/ABCD/", ""},
+		{"/sessions/", ""},
+		{"", ""},
+	} {
+		if got := safeReturn(test.next); got != test.safe {
+			t.Errorf("safeReturn(%q) = %q, want %q", test.next, got, test.safe)
+		}
+		for _, provider := range []string{"Discord", "OIDC"} {
+			t.Run(provider+"/"+test.next, func(t *testing.T) {
+				var m *Manager
+				var callback *http.Request
+				if provider == "Discord" {
+					m, _ = testManager(t)
+					m.oauth.Endpoint.TokenURL = discord.URL + "/token"
+					m.provider.(*discordProvider).userURL = discord.URL + "/me"
+					cookie, state := beginLogin(t, m, test.next)
+					callback = httptest.NewRequest("GET", m.callbackPath+"?code=good&state="+state, nil)
+					callback.AddCookie(cookie)
+				} else {
+					f := newOIDCFixture(t)
+					m = f.manager(t)
+					callback = f.start(t, m, test.next, "")
+				}
+				result := serveAuth(m, callback)
+				for _, cookie := range result.Result().Cookies() {
+					if cookie.Name == sessionCookie {
+						m.removeSession(cookie.Value)
+					}
+				}
+				want := test.safe
+				if want == "" {
+					want = "/lobby"
+				}
+				if result.Code != 303 || result.Header().Get("Location") != want || result.Header().Get("Referrer-Policy") != "same-origin" {
+					t.Errorf("unexpected callback redirect for %q, want %q and same-origin", test.next, want)
+				}
+			})
+		}
+	}
+}
+
 func TestLogoutAndExpiryCloseExistingSockets(t *testing.T) {
 	for _, action := range []string{"logout", "expiry"} {
 		t.Run(action, func(t *testing.T) {
@@ -229,7 +348,7 @@ func TestLogoutAndExpiryCloseExistingSockets(t *testing.T) {
 				}
 			})
 			response := httptest.NewRecorder()
-			manager.newSession(response, User{ID: "123", Name: "Player"})
+			manager.newSession(response, User{ID: "123", Name: "Player"}, "")
 			cookie := response.Result().Cookies()[0]
 			server := httptest.NewServer(manager.Middleware(mux))
 			defer server.Close()
@@ -269,7 +388,7 @@ func TestClosedSocketsReleaseSessionReferences(t *testing.T) {
 		}
 	})
 	response := httptest.NewRecorder()
-	manager.newSession(response, User{ID: "123", Name: "Player"})
+	manager.newSession(response, User{ID: "123", Name: "Player"}, "")
 	cookie := response.Result().Cookies()[0]
 	server := httptest.NewServer(manager.Middleware(mux))
 	defer server.Close()
@@ -361,8 +480,109 @@ func TestDiscordFailureDoesNotCreateSession(t *testing.T) {
 	}
 }
 
+func TestConfiguredAdministratorIDs(t *testing.T) {
+	const issuer = "https://id.example/realms/Test/"
+	t.Setenv("OIDC_ISSUER_URL", issuer)
+	t.Setenv("TABLETOP_ADMIN_USER_IDS", "  123,\t456\n789\u2003Alice,alice, ")
+	subjects := []string{"123", "456", "789", "Alice", "alice"}
+	for _, provider := range []string{"", "discord", "oidc"} {
+		t.Setenv("TABLETOP_AUTH_PROVIDER", provider)
+		want := slices.Clone(subjects)
+		if provider == "oidc" {
+			for i, subject := range subjects {
+				want[i] = OIDCUserID(issuer, subject)
+			}
+		}
+		if !slices.Equal(AdministratorIDsFromEnvironment(), want) {
+			t.Fatalf("unexpected administrator IDs for provider %q", provider)
+		}
+	}
+	t.Setenv("TABLETOP_ADMIN_USER_IDS", " ,\t\n\u2003")
+	if len(AdministratorIDsFromEnvironment()) != 0 {
+		t.Fatal("empty administrator list produced identities")
+	}
+}
+
+func TestOIDCEnvironmentAndAdmission(t *testing.T) {
+	for _, scenario := range []string{"direct administrator", "file administrator", "returning member"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := newOIDCFixture(t)
+			server := httptest.NewServer(f.mux)
+			defer server.Close()
+			issuer := server.URL + realmPath
+			f.discovery["issuer"] = issuer
+			f.discovery["authorization_endpoint"] = issuer + "/authorize"
+			f.discovery["token_endpoint"] = issuer + "/token"
+			f.discovery["jwks_uri"] = issuer + "/keys"
+			f.discovery["userinfo_endpoint"] = issuer + "/userinfo"
+			f.claims["iss"] = issuer
+			t.Setenv("TABLETOP_AUTH_PROVIDER", "oidc")
+			t.Setenv("OIDC_ISSUER_URL", issuer)
+			t.Setenv("OIDC_DISPLAY_NAME", "Local accounts")
+			t.Setenv("OIDC_ALLOW_HTTP", "false")
+			t.Setenv("AUTH_CLIENT_ID", f.config.ClientID)
+			t.Setenv("AUTH_REDIRECT_URL", f.config.RedirectURL)
+			t.Setenv("AUTH_CLIENT_SECRET", f.config.ClientSecret)
+			t.Setenv("AUTH_CLIENT_SECRET_FILE", "")
+			if scenario == "file administrator" {
+				path := filepath.Join(t.TempDir(), "client-secret")
+				if err := os.WriteFile(path, []byte(f.config.ClientSecret+"\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("AUTH_CLIENT_SECRET", "")
+				t.Setenv("AUTH_CLIENT_SECRET_FILE", path)
+				t.Setenv("OIDC_ALLOW_HTTP", "true")
+			}
+			member := scenario == "returning member"
+			t.Setenv("TABLETOP_ADMIN_USER_IDS", "Other,\tAdmin")
+			if !member {
+				f.claims["sub"] = "Admin"
+			}
+			root := t.TempDir()
+			load := func() *persistence.AccessLibrary {
+				t.Helper()
+				access, err := persistence.NewAccessLibrary(root, AdministratorIDsFromEnvironment(), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return access
+			}
+			access := load()
+			admin, player := OIDCUserID(issuer, "Admin"), OIDCUserID(issuer, "player")
+			if !access.IsAdmin(admin) || access.IsAdmin("Admin") || access.IsAdmin(OIDCUserID(issuer, "admin")) || access.IsAdmin(OIDCUserID(issuer+"/", "Admin")) {
+				t.Fatal("administrator not bound to exact issuer and subject")
+			}
+			if member {
+				invite, err := access.CreateInvitation(admin)
+				if err != nil || access.Admit(player, invite) != nil {
+					t.Fatal("failed to admit player")
+				}
+				access = load()
+				if !access.Allowed(player) || access.Allowed("player") || access.Allowed(OIDCUserID(issuer, "Player")) || access.Allowed(OIDCUserID(issuer+"/", "player")) || access.Admit("other", invite) == nil {
+					t.Fatal("admission changed, transferred or was reusable after reload")
+				}
+			}
+			m, err := FromEnvironment(access)
+			if err != nil || m == nil || m.provider.Name() != "Local accounts" || m.config.OIDC.IssuerURL != issuer || m.config.OIDC.AllowHTTP != (scenario == "file administrator") {
+				t.Fatalf("OIDC environment configuration failed: %v", err)
+			}
+			cookie := checkCallback(t, m, f.start(t, m, "", ""), 303)
+			request := httptest.NewRequest("GET", "/admin/invites?gm=true", nil)
+			request.AddCookie(cookie)
+			wantStatus, wantID := 200, admin
+			if member {
+				wantStatus, wantID = 403, player
+			}
+			_, user := m.authenticate(request)
+			if user == nil || user.ID != wantID || user.IsAdmin == member || user.IsGM || serveAuth(m, request).Code != wantStatus {
+				t.Fatal("unexpected administrator or GM privileges")
+			}
+		})
+	}
+}
+
 func TestEnvironmentSecretFile(t *testing.T) {
-	for _, name := range []string{"OAUTH2_CLIENT_ID", "OAUTH2_CLIENT_SECRET", "OAUTH2_CLIENT_SECRET_FILE", "OAUTH2_REDIRECT_URL"} {
+	for _, name := range []string{"TABLETOP_AUTH_PROVIDER", "OIDC_ISSUER_URL", "OIDC_DISPLAY_NAME", "OIDC_ALLOW_HTTP", "AUTH_CLIENT_ID", "AUTH_CLIENT_SECRET", "AUTH_CLIENT_SECRET_FILE", "AUTH_REDIRECT_URL"} {
 		t.Setenv(name, "")
 	}
 	manager, err := FromEnvironment()
@@ -373,41 +593,41 @@ func TestEnvironmentSecretFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("test$secret\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("OAUTH2_CLIENT_SECRET_FILE", path)
-	t.Setenv("OAUTH2_CLIENT_ID", "client")
-	t.Setenv("OAUTH2_REDIRECT_URL", "http://localhost:18080/auth/discord/callback")
+	t.Setenv("AUTH_CLIENT_SECRET_FILE", path)
+	t.Setenv("AUTH_CLIENT_ID", "client")
+	t.Setenv("AUTH_REDIRECT_URL", "http://localhost:18080/auth/discord/callback")
 	manager, err = FromEnvironment()
 	if err != nil || manager == nil || manager.config.ClientSecret != "test$secret" {
 		t.Fatalf("secret-file configuration failed: %v", err)
 	}
-	t.Setenv("OAUTH2_CLIENT_SECRET", "direct-secret")
+	t.Setenv("AUTH_CLIENT_SECRET", "direct-secret")
 	if _, err := FromEnvironment(); err == nil {
 		t.Fatal("conflicting secret sources accepted")
 	}
-	t.Setenv("OAUTH2_CLIENT_SECRET", "")
-	t.Setenv("OAUTH2_CLIENT_SECRET_FILE", path+"-missing")
+	t.Setenv("AUTH_CLIENT_SECRET", "")
+	t.Setenv("AUTH_CLIENT_SECRET_FILE", path+"-missing")
 	if _, err := FromEnvironment(); err == nil {
 		t.Fatal("missing secret file accepted")
 	}
-	t.Setenv("OAUTH2_CLIENT_SECRET_FILE", path)
+	t.Setenv("AUTH_CLIENT_SECRET_FILE", path)
 	if err := os.WriteFile(path, []byte("\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := FromEnvironment(); err == nil {
 		t.Fatal("empty secret accepted with Discord configured")
 	}
-	t.Setenv("OAUTH2_CLIENT_ID", "")
-	t.Setenv("OAUTH2_REDIRECT_URL", "")
+	t.Setenv("AUTH_CLIENT_ID", "")
+	t.Setenv("AUTH_REDIRECT_URL", "")
 	manager, err = FromEnvironment()
 	if err != nil || manager != nil {
 		t.Fatal("empty mounted secret should retain local mode when Discord is disabled")
 	}
-	t.Setenv("OAUTH2_CLIENT_SECRET_FILE", "")
-	t.Setenv("OAUTH2_CLIENT_ID", "client")
-	t.Setenv("OAUTH2_REDIRECT_URL", "http://localhost:18080/auth/discord/callback")
-	t.Setenv("OAUTH2_CLIENT_SECRET", "direct-secret")
+	t.Setenv("AUTH_CLIENT_SECRET_FILE", "")
+	t.Setenv("AUTH_CLIENT_ID", "client")
+	t.Setenv("AUTH_REDIRECT_URL", "http://localhost:18080/auth/discord/callback")
+	t.Setenv("AUTH_CLIENT_SECRET", "direct-secret")
 	manager, err = FromEnvironment()
-	if err != nil || manager.config.ClientSecret != "direct-secret" {
+	if err != nil || manager == nil || manager.config.ClientSecret != "direct-secret" || manager.provider.Name() != "Discord" {
 		t.Fatal("host environment configuration no longer works")
 	}
 }

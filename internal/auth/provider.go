@@ -16,3 +16,15 @@ type Provider interface {
 	Scopes() []string
 	User(context.Context, *http.Client) (User, error)
 }
+
+type tokenProvider interface {
+	Provider
+	UserFromToken(context.Context, *oauth2.Token, string) (User, error)
+}
+
+func providerUser(ctx context.Context, provider Provider, token *oauth2.Token, nonce string) (User, error) {
+	if p, ok := provider.(tokenProvider); ok {
+		return p.UserFromToken(ctx, token, nonce)
+	}
+	return provider.User(ctx, oauth2.NewClient(ctx, oauth2.StaticTokenSource(token)))
+}

@@ -1,0 +1,27 @@
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+}
+
+https://auth.localhost:{$TABLETOP_PORT:8443} {
+	tls internal
+	@tabletop path /realms/tabletop/* /resources/* /admin/tabletop/console/* /admin/realms/tabletop /admin/realms/tabletop/* /admin/serverinfo
+	handle @tabletop {
+		reverse_proxy keycloak:8080 {
+			header_up -Forwarded
+			header_up -X-Forwarded-Prefix
+			header_up X-Forwarded-Host auth.localhost:{$TABLETOP_PORT:8443}
+			header_up X-Forwarded-Port {$TABLETOP_PORT:8443}
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-For {remote_host}
+			header_up Host auth.localhost:{$TABLETOP_PORT:8443}
+		}
+	}
+	respond 403
+}
+
+https://tabletop.localhost:{$TABLETOP_PORT:8443} {
+	tls internal
+	reverse_proxy 127.0.0.1:18080
+}

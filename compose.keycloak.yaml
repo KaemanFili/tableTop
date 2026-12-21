@@ -1,0 +1,147 @@
+# Self-contained, loopback-only Keycloak demo. Not the production broker.
+# Supply the client secret and account passwords through separate secrets/ files.
+name: tabletop-local-keycloak
+
+services:
+  mongo:
+    extends:
+      file: compose/compose.yaml
+      service: mongo
+
+  proxy:
+    # Tabletop shares the proxy's network namespace.
+    networks: [default, database]
+    image: caddy:2.11.2-alpine
+    environment:
+      TABLETOP_PORT: "${TABLETOP_PORT:-8443}"
+    ports:
+      - "127.0.0.1:${TABLETOP_PORT:-8443}:${TABLETOP_PORT:-8443}"
+    extra_hosts:
+      auth.localhost: 127.0.0.1
+    volumes:
+      - ./compose/Caddyfile.keycloak:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    healthcheck:
+      test: ["CMD", "test", "-s", "/data/caddy/pki/authorities/local/root.crt"]
+      interval: 2s
+      retries: 15
+    logging:
+      driver: none
+
+  # Caddy's private data directories are not readable by the unprivileged app.
+  # Copy only its public CA certificate; never generate realms or credentials.
+  ca-setup:
+    image: alpine:3.24
+    network_mode: none
+    depends_on:
+      proxy:
+        condition: service_healthy
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        cp /tls/caddy/pki/authorities/local/root.crt /auth/ca.pem.tmp
+        chmod 444 /auth/ca.pem.tmp
+        mv -f /auth/ca.pem.tmp /auth/ca.pem
+        chmod 755 /auth
+    volumes:
+      - caddy-data:/tls:ro
+      - app-auth:/auth
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.3
+    entrypoint: ["/bin/bash", "/opt/keycloak/bin/tabletop-start.sh"]
+    environment:
+      KC_HOSTNAME: https://auth.localhost:${TABLETOP_PORT:-8443}
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      # Native Keycloak import placeholders keep the checked-in realm port-independent.
+      TABLETOP_ORIGIN: https://tabletop.localhost:${TABLETOP_PORT:-8443}
+    volumes:
+      - broker:/opt/keycloak/data
+      - ./compose/keycloak-realm.json:/opt/keycloak/data/import/tabletop-realm.json:ro
+      - ./compose/keycloak-start.sh:/opt/keycloak/bin/tabletop-start.sh:ro
+    secrets:
+      - keycloak_client_secret
+      - keycloak_root_password
+      - keycloak_admin_password
+      - keycloak_player_password
+      - keycloak_guest_password
+      - keycloak_idp_manager_password
+    healthcheck:
+      test: ["CMD", "/bin/bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9000; printf 'GET /health/ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; read -r status <&3; [[ $$status == *' 200 '* ]]"]
+      interval: 3s
+      timeout: 3s
+      start_period: 60s
+      retries: 20
+    logging:
+      driver: none
+
+  tabletop:
+    build:
+      context: .
+      dockerfile: compose/Dockerfile
+    network_mode: service:proxy
+    depends_on:
+      mongo:
+        condition: service_healthy
+      ca-setup:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+    environment:
+      TABLETOP_MONGODB_URI: mongodb://mongo:27017
+      TABLETOP_MONGODB_DATABASE: tabletop
+      TABLETOP_WEBSOCKET_ALLOWED_ORIGINS: https://tabletop.localhost:${TABLETOP_PORT:-8443}
+      TABLETOP_AUTH_PROVIDER: oidc
+      OIDC_ISSUER_URL: https://auth.localhost:${TABLETOP_PORT:-8443}/realms/tabletop
+      OIDC_DISPLAY_NAME: Keycloak
+      AUTH_CLIENT_ID: tabletop
+      AUTH_CLIENT_SECRET_FILE: /run/secrets/keycloak_client_secret
+      AUTH_REDIRECT_URL: https://tabletop.localhost:${TABLETOP_PORT:-8443}/auth/oidc/callback
+      TABLETOP_ADMIN_USER_IDS: "10000000-0000-4000-8000-000000000001,10000000-0000-4000-8000-000000000005"
+      SSL_CERT_FILE: /auth/ca.pem
+    secrets:
+      - keycloak_client_secret
+    volumes:
+      - app-auth:/auth:ro
+      - board:/app/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    restart: on-failure
+    logging:
+      driver: local
+
+secrets:
+  keycloak_client_secret:
+    file: ./secrets/keycloak_client_secret
+  keycloak_root_password:
+    file: ./secrets/keycloak_root_password
+  keycloak_admin_password:
+    file: ./secrets/keycloak_admin_password
+  keycloak_player_password:
+    file: ./secrets/keycloak_player_password
+  keycloak_guest_password:
+    file: ./secrets/keycloak_guest_password
+  keycloak_idp_manager_password:
+    file: ./secrets/keycloak_idp_manager_password
+
+networks:
+  default:
+  database:
+    internal: true
+
+volumes:
+  mongodb-data:
+  mongodb-config:
+  board:
+  broker:
+  caddy-data:
+  app-auth:

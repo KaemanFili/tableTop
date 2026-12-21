@@ -91,8 +91,6 @@ animation frame instead of repainting the full canvas for every received message
 
 CSS owns these receiving animations. JavaScript only tracks a moving token when
 its action menu is open, to keep that menu anchored to the displayed position.
-The previous interpolation helper and per-token/per-ruler JavaScript animation
-loops are no longer loaded.
 
 ## Multiplayer delivery
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -13,6 +14,9 @@ func TestSocketOriginStartupValidationPrecedesDependencies(t *testing.T) {
 		t.Run(raw, func(t *testing.T) {
 			t.Setenv("TABLETOP_WEBSOCKET_ALLOWED_ORIGINS", raw)
 			t.Setenv("TABLETOP_STORAGE_LIMIT_BYTES", "not-a-number")
+			t.Setenv("TABLETOP_AUTH_PROVIDER", "oidc")
+			t.Setenv("OIDC_ALLOW_HTTP", "true")
+			t.Setenv("OIDC_ISSUER_URL", "not-a-url")
 			previousFlags, previousArgs := flag.CommandLine, os.Args
 			flag.CommandLine = flag.NewFlagSet("origin-startup-test", flag.ContinueOnError)
 			os.Args = []string{"tabletop"}
@@ -62,10 +66,121 @@ func TestSocketOriginConfiguration(t *testing.T) {
 	}
 }
 
-func TestDevelopmentRequiresExplicitFlag(t *testing.T) {
-	for _, name := range []string{"OAUTH2_CLIENT_ID", "OAUTH2_CLIENT_SECRET", "OAUTH2_CLIENT_SECRET_FILE", "OAUTH2_REDIRECT_URL", "TABLETOP_ADMIN_USER_IDS"} {
-		t.Setenv(name, "")
+func clearAuthenticationEnvironment(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"TABLETOP_WEBSOCKET_ALLOWED_ORIGINS", "TABLETOP_AUTH_PROVIDER", "TABLETOP_ADMIN_USER_IDS", "AUTH_CLIENT_ID", "AUTH_CLIENT_SECRET", "AUTH_CLIENT_SECRET_FILE", "AUTH_REDIRECT_URL", "OIDC_ISSUER_URL", "OIDC_DISPLAY_NAME", "OIDC_ALLOW_HTTP", "OAUTH2_CLIENT_ID", "OAUTH2_CLIENT_SECRET", "OAUTH2_CLIENT_SECRET_FILE", "OAUTH2_REDIRECT_URL"} {
+		t.Setenv(name, "") // Restore the original environment at cleanup.
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
 	}
+}
+
+func TestStartupMode(t *testing.T) {
+	clearAuthenticationEnvironment(t)
+	t.Setenv("TABLETOP_MONGODB_URI", "mongodb://mongo:27017")
+	private, addr := startupMode(false)
+	if !private || addr != "127.0.0.1:18080" {
+		t.Fatalf("unconfigured startup: private=%t addr=%s", private, addr)
+	}
+	if manager, err := configureAuthentication(private, t.TempDir(), nil); err != nil || manager != nil {
+		t.Fatal("default board required authentication")
+	}
+	if _, err := configureSocketOriginPolicy(private); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"TABLETOP_AUTH_PROVIDER", "TABLETOP_ADMIN_USER_IDS", "AUTH_CLIENT_SECRET_FILE", "OIDC_ISSUER_URL", "OAUTH2_CLIENT_ID", "TABLETOP_WEBSOCKET_ALLOWED_ORIGINS"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, "")
+			if private, _ := startupMode(false); private {
+				t.Fatal("empty auth setting bypassed validation")
+			}
+			t.Setenv(key, "invalid")
+			if private, _ := startupMode(false); private {
+				t.Fatal("partial auth configuration enabled private board")
+			}
+			if private, addr := startupMode(true); !private || addr != ":18080" {
+				t.Fatal("explicit -dev no longer supports Compose")
+			}
+		})
+	}
+}
+
+func TestAuthenticationStartupSettings(t *testing.T) {
+	clearAuthenticationEnvironment(t)
+	t.Setenv("TABLETOP_ADMIN_USER_IDS", "123")
+	t.Setenv("AUTH_CLIENT_ID", "client")
+	t.Setenv("AUTH_CLIENT_SECRET", "fixture-secret")
+	t.Setenv("AUTH_REDIRECT_URL", "https://board.example/auth/discord/callback")
+	t.Setenv("OAUTH2_CLIENT_SECRET_FILE", "/missing/old-secret")
+	for _, provider := range []string{"", "discord"} {
+		t.Run("valid-"+provider, func(t *testing.T) {
+			t.Setenv("TABLETOP_AUTH_PROVIDER", provider)
+			t.Setenv("OIDC_ALLOW_HTTP", "false")
+			manager, err := configureAuthentication(false, t.TempDir(), nil)
+			if err != nil || manager == nil {
+				t.Fatalf("Discord startup failed: %v", err)
+			}
+			mux := http.NewServeMux()
+			manager.RegisterRoutes(mux)
+			page := httptest.NewRecorder()
+			mux.ServeHTTP(page, httptest.NewRequest("GET", "/login", nil))
+			if !strings.Contains(page.Body.String(), "Sign in with Discord") {
+				t.Fatal("default or explicit Discord provider changed")
+			}
+		})
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "remote-detail", 503)
+	}))
+	defer server.Close()
+	for _, test := range []struct {
+		name, setting, value string
+		provider             string
+	}{
+		{"missing administrator", "TABLETOP_ADMIN_USER_IDS", "", ""},
+		{"delimiters only", "TABLETOP_ADMIN_USER_IDS", " ,\t\n ", "oidc"},
+		{"missing client", "AUTH_CLIENT_ID", "", ""},
+		{"blank client", "AUTH_CLIENT_ID", "\t", ""},
+		{"missing secret", "AUTH_CLIENT_SECRET", "", ""},
+		{"blank secret", "AUTH_CLIENT_SECRET", " ", ""},
+		{"conflicting sources", "AUTH_CLIENT_SECRET_FILE", "/missing", ""},
+		{"missing callback", "AUTH_REDIRECT_URL", "", ""},
+		{"insecure callback", "AUTH_REDIRECT_URL", "http://board.example/auth/callback", ""},
+		{"wrong path", "AUTH_REDIRECT_URL", "https://board.example/login", ""},
+		{"invalid callback port", "AUTH_REDIRECT_URL", "https://board.example:65536/auth/callback", ""},
+		{"callback query", "AUTH_REDIRECT_URL", "https://board.example/auth/callback?next=bad", ""},
+		{"callback fragment", "AUTH_REDIRECT_URL", "https://board.example/auth/callback#bad", ""},
+		{"unknown provider", "TABLETOP_AUTH_PROVIDER", "unsupported", ""},
+		{"default with issuer", "OIDC_ISSUER_URL", server.URL, ""},
+		{"Discord with label", "OIDC_DISPLAY_NAME", "Other", "discord"},
+		{"Discord with HTTP", "OIDC_ALLOW_HTTP", "true", "discord"},
+		{"missing issuer", "OIDC_ISSUER_URL", "", "oidc"},
+		{"invalid issuer", "OIDC_ISSUER_URL", "http://external.invalid/realm", "oidc"},
+		{"failed discovery", "OIDC_ISSUER_URL", server.URL, "oidc"},
+		{"invalid HTTP setting", "OIDC_ALLOW_HTTP", "yes", "oidc"},
+		{"insecure OIDC callback", "AUTH_REDIRECT_URL", "http://board.example/auth/oidc/callback", "oidc"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("TABLETOP_AUTH_PROVIDER", test.provider)
+			if test.provider == "oidc" {
+				t.Setenv("OIDC_ISSUER_URL", server.URL)
+				t.Setenv("AUTH_REDIRECT_URL", "https://board.example/auth/oidc/callback")
+			}
+			t.Setenv(test.setting, test.value)
+			manager, err := configureAuthentication(false, t.TempDir(), nil)
+			if err == nil || manager != nil || strings.Contains(err.Error(), "fixture-secret") || strings.Contains(err.Error(), "remote-detail") {
+				t.Fatal("invalid configuration accepted or sensitive error exposed")
+			}
+			if test.setting != "OIDC_ISSUER_URL" && strings.Contains(err.Error(), "discovery failed") {
+				t.Fatal("invalid settings reached discovery")
+			}
+		})
+	}
+}
+
+func TestDevelopmentRequiresExplicitFlag(t *testing.T) {
+	clearAuthenticationEnvironment(t)
 	root := t.TempDir()
 	if _, err := configureAuthentication(false, root, nil); err == nil {
 		t.Fatal("normal startup allowed missing server access settings")
@@ -74,8 +189,15 @@ func TestDevelopmentRequiresExplicitFlag(t *testing.T) {
 	if _, err := configureAuthentication(false, root, nil); err == nil {
 		t.Fatal("administrator IDs allowed missing OAuth settings")
 	}
+	t.Setenv("OAUTH2_CLIENT_ID", "legacy")
+	t.Setenv("OAUTH2_CLIENT_SECRET", "legacy")
+	t.Setenv("OAUTH2_REDIRECT_URL", "https://board.example/auth/discord/callback")
+	if _, err := configureAuthentication(false, root, nil); err == nil {
+		t.Fatal("legacy-only settings enabled authentication")
+	}
 	// Explicit development ignores OAuth secrets, even an unreadable path.
-	t.Setenv("OAUTH2_CLIENT_SECRET_FILE", "/missing/oauth2-secret")
+	t.Setenv("TABLETOP_AUTH_PROVIDER", "invalid")
+	t.Setenv("AUTH_CLIENT_SECRET_FILE", "/missing/oauth2-secret")
 	if manager, err := configureAuthentication(true, root, nil); err != nil || manager != nil {
 		t.Fatalf("explicit development startup: %v", err)
 	}

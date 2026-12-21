@@ -1,0 +1,107 @@
+name: tabletop-keycloak
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.3
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        [[ $$KC_HOSTNAME =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?$$ ]] || { echo 'Invalid public hostname' >&2; exit 1; }
+        [[ $$KC_PROXY_TRUSTED_ADDRESSES =~ [^[:space:]] ]] || exit 1
+        for file in db_username db_password admin_username admin_password; do
+          grep -qs '[^[:space:]]' "/run/secrets/$$file" || { echo "Missing or empty $$file" >&2; exit 1; }
+        done
+        KCRAW_DB_USERNAME=$$(cat /run/secrets/db_username)
+        KCRAW_DB_PASSWORD=$$(cat /run/secrets/db_password)
+        KCRAW_BOOTSTRAP_ADMIN_USERNAME=$$(cat /run/secrets/admin_username)
+        KCRAW_BOOTSTRAP_ADMIN_PASSWORD=$$(cat /run/secrets/admin_password)
+        export KCRAW_DB_USERNAME KCRAW_DB_PASSWORD KCRAW_BOOTSTRAP_ADMIN_USERNAME KCRAW_BOOTSTRAP_ADMIN_PASSWORD
+        exec /opt/keycloak/bin/kc.sh start
+    environment:
+      KC_HOSTNAME: "https://${KEYCLOAK_HOSTNAME:?Set KEYCLOAK_HOSTNAME to the public DNS name}"
+      KC_HOSTNAME_STRICT: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_PROXY_TRUSTED_ADDRESSES: "${KEYCLOAK_PROXY_TRUSTED_ADDRESSES:?Set the trusted reverse proxy addresses}"
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_LOG_LEVEL: warn
+    secrets:
+      - db_username
+      - db_password
+      - admin_username
+      - admin_password
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18081:8080"
+    networks:
+      - default
+      - database
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17.12-bookworm
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        for file in postgres_password db_username db_password; do
+          grep -qs '[^[:space:]]' "/run/secrets/$$file" || { echo "Missing or empty $$file" >&2; exit 1; }
+        done
+        if [[ ! -s $$PGDATA/PG_VERSION ]]; then
+          DB_USERNAME=$$(cat /run/secrets/db_username)
+          DB_PASSWORD=$$(cat /run/secrets/db_password)
+          export DB_USERNAME DB_PASSWORD
+        fi
+        exec docker-entrypoint.sh postgres
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+      - db_username
+      - db_password
+    configs:
+      - source: init_keycloak
+        target: /docker-entrypoint-initdb.d/keycloak.sql
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "keycloak"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - database
+    restart: unless-stopped
+
+configs:
+  init_keycloak:
+    content: |
+      \getenv db_user DB_USERNAME
+      \getenv db_password DB_PASSWORD
+      SET log_min_error_statement = panic;
+      CREATE ROLE :"db_user" LOGIN PASSWORD :'db_password';
+      GRANT USAGE, CREATE ON SCHEMA public TO :"db_user";
+
+volumes:
+  postgres-data:
+
+networks:
+  default:
+  database:
+    internal: true
+
+secrets:
+  postgres_password:
+    file: "${KEYCLOAK_POSTGRES_PASSWORD_FILE:?Set the PostgreSQL superuser password file}"
+  db_username:
+    file: "${KEYCLOAK_DB_USERNAME_FILE:?Set the Keycloak database username file}"
+  db_password:
+    file: "${KEYCLOAK_DB_PASSWORD_FILE:?Set the Keycloak database password file}"
+  admin_username:
+    file: "${KEYCLOAK_ADMIN_USERNAME_FILE:?Set the bootstrap admin username file}"
+  admin_password:
+    file: "${KEYCLOAK_ADMIN_PASSWORD_FILE:?Set the bootstrap admin password file}"

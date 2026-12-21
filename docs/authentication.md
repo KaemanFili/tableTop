@@ -1,115 +1,191 @@
-# Discord sign-in and tabletop sessions
+# Sign-in providers and tabletop sessions
 
-Players click **Sign in with Discord**, approve the request, and arrive at **Your
-sessions**. Creating a session makes that user its GM. Joining with its code makes
-a user a player. A creator remains the GM when returning to their own session.
-The board's **Sessions** link returns to the lobby; **Sign out** ends the login.
+With no authentication settings, `go run .` or `./main` starts a board without
+sign-in on `127.0.0.1:18080`. Setting any provider, OAuth, OIDC, admin ID or
+WebSocket origin variable (even to an empty value) selects authenticated startup.
+Invalid providers, incomplete configuration or failed discovery stop startup
+rather than falling back to the private board. Explicit [private `-dev`](public-hosting.md#explicit-development-mode)
+overrides these settings.
 
-Players do not supply application credentials or access tokens. The server uses
-Discord's OAuth2 authorization-code flow with the `identify` scope to retrieve
-the user's ID and display name. The browser receives an opaque session cookie
-and automatically includes it in HTTP and WebSocket connections.
+`/login` offers one provider: Discord if omitted, or OpenID Connect (OIDC)
+with `TABLETOP_AUTH_PROVIDER=oidc`.
+Keycloak can offer several upstream choices behind that single button. Only the
+operator configures credentials. For a disposable test without any registrations,
+see [authenticated local testing](containers.md#authenticated-local-testing).
 
-## One-time server setup
+## Discord
 
-Create an application in the [Discord Developer Portal](https://discord.com/developers/applications).
-In its OAuth2 settings, register the exact HTTPS redirect URL used by the server.
-For authenticated local testing, use local HTTPS through a reverse proxy. Normal
-HTTP localhost browser sockets no longer work; private HTTP development requires
-explicit, unauthenticated `-dev` instead.
-
-For containers, put the client secret in `compose/secrets/oauth2_client_secret` and
-the client ID, redirect URL, and trusted origin list in `compose/.env`, as described in
-[container setup](containers.md). For a host process, save the secret in a local
-file and set these environment variables before starting the server:
+Register an application in the [Discord Developer Portal](https://discord.com/developers/applications)
+with the exact HTTPS callback. Direct login uses `/auth/discord/login`, OAuth2
+code exchange and `identify` for ID, name and avatar; no bot, email permission
+or Discord server membership is needed. Leave `TABLETOP_AUTH_PROVIDER` unset
+or set it to `discord`; omit OIDC settings. Example for a host process:
 
 ```sh
-export OAUTH2_CLIENT_ID='your application client ID'
-export OAUTH2_CLIENT_SECRET_FILE='/path/to/oauth2_client_secret'
-export OAUTH2_REDIRECT_URL='https://board.example/auth/discord/callback'
+export AUTH_CLIENT_ID='your-application-client-id'
+export AUTH_CLIENT_SECRET_FILE='/path/to/oauth2_client_secret'
+export AUTH_REDIRECT_URL='https://board.example/auth/discord/callback'
 export TABLETOP_ADMIN_USER_IDS='your-numeric-discord-user-id'
 export TABLETOP_WEBSOCKET_ALLOWED_ORIGINS='https://board.example'
 go run .
 ```
 
-Replace `board.example` with your actual hostname; no domain is configured by
-default. Register the same callback URL in Discord. Set the origin variable to
-the browser's HTTPS scheme/host/port only, without the callback path or trailing
-slash. It accepts a comma-separated list; missing or invalid configuration stops
-normal startup, independently of OAuth settings. See
-[WebSocket origin rules](public-hosting.md#websocket-origins).
+For **either provider**, replace example domains, use one secret source (host
+processes may use `AUTH_CLIENT_SECRET` instead of the file), and configure at
+least one admin. Use the browser's HTTPS board URL with a path under `/auth/`
+ending in `/callback`, without query or fragment. Separately list trusted HTTPS
+**board origins**, not issuer or callback URLs, without paths or trailing slashes.
+See [origin rules](public-hosting.md#websocket-origins) and [Compose setup](containers.md#start-the-app).
 
-A reverse proxy can terminate HTTPS and forward HTTP to the Go server on port
-18080. Keep the client secret in its mounted file. Only the operator performs
-this setup; players use the sign-in button. Adding socket aliases alone does not
-enable cross-origin cookies, HTTP form submissions, or a separate frontend.
+## OpenID Connect (OIDC)
 
-See [Discord's OAuth2 documentation](https://discord.com/developers/docs/topics/oauth2)
-for application registration, authorization-code exchange, and the `identify`
-scope. No bot installation, email permission, or Discord server membership is
-required for this login flow.
+Use an existing trusted issuer or start the [standalone broker](containers.md#standalone-keycloak)
+first. For Keycloak, configure the following manually:
 
-The direct `OAUTH2_CLIENT_SECRET` variable remains supported for host-process
-compatibility; set either it or `OAUTH2_CLIENT_SECRET_FILE`, never both.
-An unreadable secret file stops startup.
+1. Create a non-master realm, e.g. `games`. Create an OpenID Connect client
+   `tabletop` with **Client authentication** on (confidential, client secret),
+   **Standard flow** on, PKCE method **S256**, and `openid profile` available.
+   Disable implicit flow, direct grants and service accounts. Set **Valid redirect
+   URIs** to just `https://board.example/auth/oidc/callback`, no wildcard.
+   Set **Valid post logout redirect URIs** separately to `https://board.example/login`
+   (the exact public tableTop origin plus `/login`). Update existing clients too:
+   Keycloak's default `+` only allows the login callback, not the login page.
+   Copy the client's Credentials secret into the app secret file, not broker.env.
+2. Create an enabled test user with a complete profile and password. Verify the
+   stable `sub` issued **for this client** using trusted realm tooling (e.g.
+   client scope evaluation for that user). Don't assume a console UUID if using
+   pairwise subjects or custom mappers. Never upload tokens to a decoder.
+3. Check the following URL from the browser and from the app network (use a
+   diagnostic container if necessary; the app image has no shell):
 
-Normal startup requires all OAuth settings, `TABLETOP_ADMIN_USER_IDS`, and
-`TABLETOP_WEBSOCKET_ALLOWED_ORIGINS`. Use `go run . -dev` or
-`./compose/compose.sh -dev up -d` for a private HTTP development board, including
-`?gm=true`. Dev ignores the origin-list variable and checks same-host HTTP(S)
-origins; never expose it publicly. Partial configuration stops normal startup.
-In normal operation login is required and GM permissions come from session
-ownership; adding `?gm=true` does not grant access. Clients without Origin remain
-supported, but origin checks never replace authentication or tabletop membership.
+   ```sh
+   curl -fsS https://auth.example/realms/games/.well-known/openid-configuration
+   ```
 
-Administrators sign in without invitations and use **Invite players** in the
-lobby to admit other Discord accounts. Each invitation admits one account,
-expires after seven days, and can be revoked before use. Admission persists in
-`access.json` in the active data directory; returning members do not need new
-invitations. With default Compose, this is `/app/data/access.json` in the app's
-named volume, separate from repository-root `data/`. See
-[deployment storage locations](containers.md#persistent-data). Invited
-players still need each game's join code. See [public hosting](public-hosting.md)
-for configuration, limits, and backups.
+   `issuer` must match the configured URL and signed tokens exactly, including
+   any trailing slash. Use the public realm URL, not the discovery URL, Docker
+   service name or internal port. Verify DNS and TLS trust on both sides, browser
+   access to authorization, and app access to token, signing-key and advertised
+   UserInfo endpoints. Server requests don't follow redirects. Never disable TLS
+   verification. Keep separate board and broker hosts to isolate cookies.
+4. Set `compose/.env` as below (or export the same variables plus the secret
+   file path on the host). Replace the example subject. Start tableTop and test
+   a fresh login to `/lobby` and `/admin/invites` before inviting players.
+
+```dotenv
+TABLETOP_AUTH_PROVIDER=oidc
+OIDC_ISSUER_URL=https://auth.example/realms/games
+OIDC_DISPLAY_NAME=Keycloak
+AUTH_CLIENT_ID=tabletop
+AUTH_REDIRECT_URL=https://board.example/auth/oidc/callback
+TABLETOP_ADMIN_USER_IDS=10000000-0000-4000-8000-000000000001
+TABLETOP_WEBSOCKET_ALLOWED_ORIGINS=https://board.example
+```
+
+`OIDC_DISPLAY_NAME` is optional; the default button is **Sign in with OpenID
+Connect**. `/auth/oidc/login` uses S256 and a nonce. The token endpoint must
+support `client_secret_basic` (preferred, assumed if unspecified) or advertise
+`client_secret_post`. tableTop verifies signed ID tokens including issuer,
+audience, authorized party, times, nonce, subject and any access-token hash.
+Names come from `name`, then `preferred_username`, then advertised UserInfo
+with matching subject, finally `sub`. OIDC avatars aren't imported.
+
+Use HTTPS. HTTP issuers are allowed on loopback, or elsewhere only with
+`OIDC_ALLOW_HTTP=true` for isolated tests: plaintext risks credential theft.
+An HTTPS issuer cannot downgrade endpoints. This flag never relaxes callback
+or socket rules; even a loopback HTTP callback won't make normal HTTP browser
+sockets work.
+
+### Google, Apple and Microsoft through Keycloak
+
+The [local Keycloak demo](setup-keycloak.md) imports three **disabled**
+entries in **Identity providers** from the checked-in
+[realm import](../compose/keycloak-realm.json). Keycloak stores the credentials,
+not tableTop. The import only initializes new realms; startup never overwrites
+saved settings. In older or separately hosted realms, add any
+missing entries manually using the provider types and aliases below.
+
+Register the exact **Redirect URI** shown in each provider's settings with the
+upstream application, e.g. `https://auth.example/realms/games/broker/google/endpoint`.
+Enter its credentials, save and enable the provider. Test in a fresh browser
+profile with the original local administrator login still available. Leave
+**Trust email** and **Store tokens** off. A provider login does not bypass
+server admission. Do not expose the local stack to satisfy a callback policy.
+
+| Provider (alias) | Keycloak type | Configuration |
+| --- | --- | --- |
+| Google (`google`) | Google | Web application OAuth client ID and secret; add the callback as an authorized redirect URI. |
+| Microsoft (`microsoft`) | Microsoft | Entra app registration with a Web redirect URI, application (client) ID and secret **value**. Choose the tenant appropriate for the registered account types. |
+| Apple (`apple`) | OpenID Connect v1.0 | Services ID as client ID and a signed, expiring Apple client-secret JWT, not the private key. Rotate before expiry. |
+
+Keycloak 26.8.3 has no built-in Apple adapter. The Apple preset uses
+[Apple's discovery metadata](https://appleid.apple.com/.well-known/openid-configuration),
+`client_secret_post`, signature validation, no UserInfo call and only `openid`.
+Users may need to complete their profile. Requesting name or email requires
+`form_post` support; verify compatibility before expanding scopes. [Apple web
+setup](https://developer.apple.com/help/account/capabilities/configure-sign-in-with-apple-for-the-web/)
+requires a registered HTTPS domain, not `auth.localhost`. Use a properly hosted
+broker for end-to-end Apple testing.
+
+### Example upstream: Discord through Keycloak
+
+Discord may require a compatible, operator-installed Keycloak identity provider;
+none is bundled. Review its security and version compatibility before deploying.
+Add it under the realm's **Identity providers**. Register its displayed broker
+redirect URI (typically `https://auth.example/realms/games/broker/discord/endpoint`
+for alias `discord`) in a separate Discord application. Enter **that** client ID
+and secret in Keycloak only. Review first-login and account-linking policies;
+don't auto-link unverified email addresses. Keep the **board** callback and
+Keycloak client secret unchanged. In a fresh browser, start at tableTop, choose
+Discord in Keycloak, complete consent and first login, and verify the expected
+realm subject, admission and board access. A realm-local test user does not
+verify a real upstream.
+
+## Administrator identities
+
+Direct Discord sign-in and Discord through Keycloak create separate accounts.
+Changing the OIDC issuer or subject also creates a new identity. Board ownership,
+memberships and preferences do not transfer automatically.
+
+Set `TABLETOP_ADMIN_USER_IDS` to numeric Discord IDs or **raw, case-sensitive
+OIDC subjects**, separated by commas or whitespace. Subjects used as admins
+cannot contain either delimiter. Never supply internal hashes, upstream IDs for
+brokered users, names, email addresses or roles. No provider roles are synced.
+Admins and returning members enter directly; new players need an admin's
+single-use [server invitation](public-hosting.md), then a board join code.
+Only the board creator is GM; neither admin status nor `?gm=true` overrides this.
 
 ## Session behavior and storage
 
-Login sessions last 12 hours and are stored in server memory. Cookies are
-HttpOnly and SameSite=Lax; hosted HTTPS sessions also use Secure cookies. OAuth
-state is checked against the browser's cookie and a single-use server record.
-Logout or expiry revokes the cookie's server session and closes its open sockets.
-A server restart requires users to sign in again.
+Single-use state binds the callback to the browser. Invitations and return paths
+stay out of the provider request; the authorization redirect suppresses the
+referrer even on the same origin. Successful login returns to a safe local
+`/sessions/` path or `/lobby`. Cancelled, expired, replayed, unverifiable or
+uninvited attempts don't create a session. Retry from `/login` or request an
+invitation.
 
-The OAuth protocol uses `golang.org/x/oauth2` for authorization URLs, code
-exchange, and authenticated HTTP requests. Discord's endpoints, `identify`
-scope, and profile mapping live in a provider adapter. The authentication
-manager accepts an `auth.Provider` through `auth.Config.Provider`; the
-environment-based app setup defaults to Discord. Additional adapters must
-return stable user IDs unique to their provider to avoid identity collisions.
+The browser sends an opaque HttpOnly, SameSite=Lax cookie (Secure on HTTPS)
+for requests and sockets. Sessions last 12 hours in memory. Expiry or **Sign
+out** revokes the session and closes its sockets. Restart requires sign-in.
+With Keycloak, **Sign out** also ends browser SSO and returns to `/login`
+without another confirmation. If JavaScript is disabled, submit the **Finish
+signing out** form manually. A separate upstream provider may retain its own
+session. Signing out at Keycloak directly does not revoke tableTop sessions.
 
-The callback route comes from `OAUTH2_REDIRECT_URL`, with a path under `/auth/`
-ending in `/callback` (for example `/auth/callback`). The existing
-`/auth/discord/callback` remains supported, so existing Discord registrations
-and environment settings continue to work. Register any changed callback URL
-with the provider as well.
+For RP-initiated logout, tableTop retains the verified ID token only in the
+in-memory session, not access or refresh tokens. After local revocation the
+browser automatically POSTs the ID token hint, public client ID and fixed return
+URL to the discovered `end_session_endpoint`. The endpoint must share the issuer
+origin and have no query or fragment. Do not log request or response bodies on
+these routes. If the provider rejects the logout or is unreachable, local access
+is still revoked but SSO may remain active. Discord, providers without a supported
+endpoint, and automatic session expiry only end the tableTop session.
 
-Tabletop names, join codes, owners, and membership persist in `data/sessions.json`.
-Each tabletop has independent unit/map libraries and artwork in
-`data/sessions/<join-code>/`. Live tokens, drawings, fog, and rulers reset on
-restart; save a map to retain board content using the existing map workflow.
-The existing local development libraries remain in `data/`.
-
-Board URLs have the form `/sessions/<join-code>/`. Requests, artwork, and sockets
-use that same prefix, so multiple tabs can use different sessions. Nonmembers
-cannot access a session's endpoints or WebSockets. Opening a shared board link
-offers the join form after sign-in. A join code grants membership, so share it
-with the people joining that tabletop.
-
-The authentication tests use a simulated Discord provider to check state,
-identity, cookie handling, replay rejection, failed requests, and revocation.
-Tabletop tests cover creation, joining, ownership, stored membership, request
-scoping, and independent broadcasts. A real Discord application is required to
-verify the live provider login.
+In the [active data directory](containers.md#persistent-data), `access.json`
+stores admissions, `sessions.json` stores names, join codes, owners and members,
+and `sessions/<join-code>/` holds each game's files. Board URLs and sockets use
+`/sessions/<join-code>/`. Nonmembers must join before using the board. Share
+codes privately. Save maps before restarting; unsaved live board state resets.
 
 ## Delete a tabletop
 

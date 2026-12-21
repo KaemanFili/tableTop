@@ -1,0 +1,121 @@
+{
+  "realm": "tabletop",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "identityProviders": [
+    {
+      "alias": "google",
+      "displayName": "Google",
+      "providerId": "google",
+      "enabled": false,
+      "trustEmail": false,
+      "storeToken": false,
+      "config": {}
+    },
+    {
+      "alias": "apple",
+      "displayName": "Apple",
+      "providerId": "oidc",
+      "enabled": false,
+      "trustEmail": false,
+      "storeToken": false,
+      "config": {
+        "issuer": "https://appleid.apple.com",
+        "authorizationUrl": "https://appleid.apple.com/auth/authorize",
+        "tokenUrl": "https://appleid.apple.com/auth/token",
+        "jwksUrl": "https://appleid.apple.com/auth/keys",
+        "validateSignature": "true",
+        "useJwksUrl": "true",
+        "disableUserInfo": "true",
+        "clientAuthMethod": "client_secret_post",
+        "defaultScope": "openid"
+      }
+    },
+    {
+      "alias": "microsoft",
+      "displayName": "Microsoft",
+      "providerId": "microsoft",
+      "enabled": false,
+      "trustEmail": false,
+      "storeToken": false,
+      "config": {}
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "tabletop",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${TABLETOP_CLIENT_SECRET}",
+      "publicClient": false,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["${TABLETOP_ORIGIN}/auth/oidc/callback"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${TABLETOP_ORIGIN}/login"
+      }
+    }
+  ],
+  "users": [
+    {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "username": "admin",
+      "enabled": true,
+      "firstName": "Local",
+      "lastName": "admin",
+      "email": "admin@example.test",
+      "emailVerified": true,
+      "clientRoles": {"account": ["manage-account", "view-profile"]},
+      "credentials": [{"type": "password", "temporary": false, "value": "${TABLETOP_ADMIN_PASSWORD}"}]
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000002",
+      "username": "player",
+      "enabled": true,
+      "firstName": "Local",
+      "lastName": "player",
+      "email": "player@example.test",
+      "emailVerified": true,
+      "clientRoles": {"account": ["manage-account", "view-profile"]},
+      "credentials": [{"type": "password", "temporary": false, "value": "${TABLETOP_PLAYER_PASSWORD}"}]
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000003",
+      "username": "guest",
+      "enabled": true,
+      "firstName": "Local",
+      "lastName": "guest",
+      "email": "guest@example.test",
+      "emailVerified": true,
+      "clientRoles": {"account": ["manage-account", "view-profile"]},
+      "credentials": [{"type": "password", "temporary": false, "value": "${TABLETOP_GUEST_PASSWORD}"}]
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000004",
+      "username": "idp-manager",
+      "enabled": true,
+      "firstName": "Local",
+      "lastName": "idp-manager",
+      "email": "idp-manager@example.test",
+      "emailVerified": true,
+      "clientRoles": {"realm-management": ["manage-identity-providers", "view-identity-providers", "view-realm"]},
+      "credentials": [{"type": "password", "temporary": false, "value": "${TABLETOP_IDP_MANAGER_PASSWORD}"}]
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000005",
+      "username": "root",
+      "enabled": true,
+      "firstName": "Local",
+      "lastName": "root",
+      "email": "root@example.test",
+      "emailVerified": true,
+      "clientRoles": {"realm-management": ["realm-admin"]},
+      "credentials": [{"type": "password", "temporary": false, "value": "${TABLETOP_ROOT_PASSWORD}"}]
+    }
+  ]
+}

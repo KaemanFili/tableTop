@@ -5,15 +5,18 @@ status definitions. `TABLETOP_MONGODB_DATABASE` defaults to `tabletop`. Without
 a URI, owned libraries and status additions use JSON files. Plugin defaults are
 read from installed version folders in both modes.
 
-For a host process connected to a local MongoDB server:
+For a private board with authentication and WebSocket origin settings unset,
+connect to local MongoDB with:
 
 ```sh
 TABLETOP_MONGODB_URI=mongodb://127.0.0.1:27017 \
-TABLETOP_MONGODB_DATABASE=tabletop go run . -dev
+TABLETOP_MONGODB_DATABASE=tabletop go run .
 ```
 
-Compose includes a `mongo:8.0` service and connects the app to
-`mongodb://mongo:27017` by default. Start both with:
+All [Compose deployments](../README.md#run-with-docker-compose) include a private
+`mongo:8.0` service at `mongodb://mongo:27017` by default. Each root Compose file
+uses its own project volumes and a database named `tabletop`. Start the separate
+production stack with:
 
 ```sh
 ./compose/compose.sh up --build -d
@@ -21,14 +24,14 @@ Compose includes a `mongo:8.0` service and connects the app to
 
 The app waits for MongoDB's health check before starting. MongoDB uses an internal
 Docker network shared with the app and publishes no host port. Its data and
-configuration directories use persistent named volumes. Development mode uses
-separate MongoDB volumes and database `tabletop_dev`; set
-`TABLETOP_DEV_MONGODB_DATABASE` to override that database name.
+configuration directories use persistent named volumes. Stopping Compose retains
+these volumes.
 
-To use an external server, set `TABLETOP_MONGODB_URI` in `compose/.env`. For host
-processes, MongoDB remains optional and is enabled by setting the URI yourself.
-`TABLETOP_MONGODB_DATA_VOLUME` and `TABLETOP_MONGODB_CONFIG_VOLUME` override the
-normal Compose volume names. Stopping Compose retains these volumes.
+For the production stack, set `TABLETOP_MONGODB_URI` in `compose/.env` to use an
+external server. `TABLETOP_MONGODB_DATA_VOLUME` and `TABLETOP_MONGODB_CONFIG_VOLUME`
+override the production MongoDB volume names. The `./compose/compose.sh -dev`
+override uses separate MongoDB volumes and database `tabletop_dev`; set
+`TABLETOP_DEV_MONGODB_DATABASE` to override that database name.
 
 Use one database per deployment/data directory. The app shares one connection
 pool, requires acknowledged writes, and bounds operation timeouts. A database
@@ -60,15 +63,15 @@ The `maps` and `units` collections contain one document per definition:
 }
 ```
 
-The development board uses scope `dev`; authenticated boards use their tabletop
+The unauthenticated board uses scope `dev`; authenticated boards use their tabletop
 ID. Scope indexes support loading one tabletop's libraries. Document IDs include
 the scope so identical definition IDs cannot collide between tabletops.
 
 Save Map replaces the map document, committing metadata and the embedded saved
 board together. Assigned token statuses are included in `board.units`. Live board
-state resets on restart; Load Map restores saved content. Shutdown behavior is
-unchanged. Existing boards over the application capacity limits remain listed
-and deletable; attempting to load or save them is refused.
+state resets on restart; save the map first and use Load Map to restore it.
+Boards over the application capacity limits can be listed and deleted but not
+loaded or saved.
 
 If a delete response is lost, the app checks MongoDB to confirm whether the
 document was removed. While the outcome remains unconfirmed, that entry cannot
@@ -108,9 +111,8 @@ further saves update that owned document. Defaults cannot be deleted.
 
 The `library_initialization` collection distinguishes initialized empty owned
 libraries from unfinished initialization. Failed session initialization remains
-owner-only with Retry and Delete controls. There are no plugin import phases or
-staged assets to resume. Old per-tabletop imports and data migration are outside
-this change; create new bound tabletops.
+owner-only with Retry and Delete controls. Sessions with imported plugin defaults
+or pending imports are unsupported. Create new plugin-bound tabletops instead.
 
 Backups also require every exact referenced installed plugin folder, including
 read-only operator mounts and older built-in versions retained across upgrades.
@@ -153,9 +155,9 @@ Use the same database name as the backup. Filesystem quotas exclude MongoDB
 bytes; manage database capacity separately. Artwork is retained if a MongoDB
 create fails because a timeout can leave the database write's outcome uncertain.
 
-The app checks encoded BSON size before imports and saves and rejects documents
-over 16 MiB. Existing board limits remain: 500 tokens, 1,000 strokes, 5,000 fog
-marks, 64 rulers, and 50,000 points shared between pen and fog.
+The app rejects map and unit documents over 16 MiB of encoded BSON. Board limits
+are 500 tokens, 1,000 strokes, 5,000 fog marks, 64 rulers, and 50,000 points
+shared between pen and fog.
 
 ## Future optimization
 

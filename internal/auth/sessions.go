@@ -17,6 +17,7 @@ const sessionLifetime = 12 * time.Hour
 
 type session struct {
 	user                         User
+	logoutHint                   string
 	expires                      time.Time
 	timer                        *time.Timer
 	connections                  map[*sessionConn]struct{}
@@ -27,7 +28,7 @@ func (m *Manager) setCookie(w http.ResponseWriter, name, value string, age int) 
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: age, HttpOnly: true, Secure: m.secure, SameSite: http.SameSiteLaxMode})
 }
 
-func (m *Manager) newSession(w http.ResponseWriter, user User) bool {
+func (m *Manager) newSession(w http.ResponseWriter, user User, logoutHint string) bool {
 	token := rand.Text()
 	m.mu.Lock()
 	count := 0
@@ -40,7 +41,7 @@ func (m *Manager) newSession(w http.ResponseWriter, user User) bool {
 		m.mu.Unlock()
 		return false
 	}
-	record := &session{user: user, expires: time.Now().Add(sessionLifetime), connections: make(map[*sessionConn]struct{})}
+	record := &session{user: user, logoutHint: logoutHint, expires: time.Now().Add(sessionLifetime), connections: make(map[*sessionConn]struct{})}
 	record.requests = rate.NewLimiter(20, 60)
 	record.uploads = rate.NewLimiter(rate.Every(10*time.Second), 3)
 	record.creations = rate.NewLimiter(rate.Every(10*time.Second), 3)
@@ -106,7 +107,8 @@ func (m *Manager) authenticate(r *http.Request) (string, *User) {
 	return cookie.Value, &user
 }
 
-func (m *Manager) removeSession(token string) {
+// Only the first revocation of a live session can use its OIDC logout hint.
+func (m *Manager) removeSession(token string) string {
 	m.mu.Lock()
 	record := m.sessions[token]
 	delete(m.sessions, token)
@@ -118,19 +120,27 @@ func (m *Manager) removeSession(token string) {
 	}
 	m.mu.Unlock()
 	if record == nil {
-		return
+		return ""
 	}
 	record.timer.Stop()
 	for _, conn := range connections {
 		conn.Close()
 	}
+	if time.Now().Before(record.expires) {
+		return record.logoutHint
+	}
+	return ""
 }
 
 func (m *Manager) logout(w http.ResponseWriter, r *http.Request) {
-	if cookie, err := r.Cookie(sessionCookie); err == nil {
-		m.removeSession(cookie.Value)
-	}
 	m.setCookie(w, sessionCookie, "", -1)
+	if cookie, err := r.Cookie(sessionCookie); err == nil {
+		hint := m.removeSession(cookie.Value)
+		if p, ok := m.provider.(*oidcProvider); ok && p.logoutEndpoint != nil && hint != "" {
+			p.logout(w, hint, m.origin+"/login")
+			return
+		}
+	}
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 

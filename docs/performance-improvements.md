@@ -114,10 +114,8 @@ Container checks found ample memory headroom and no ongoing app throttling in
 the sampled interval. These samples do not establish behavior under peak load,
 and no overall FPS or live multiplayer latency improvement has been measured.
 
-The latest cleanup and multiplayer changes are in the workspace and have not
-been deployed to the running service. An earlier Docker image was built before
-this final pass and needs rebuilding. Restarting the service disconnects players
-and resets unsaved board state, so save the current map before deployment.
+Save the current map before restarting the service. A restart disconnects
+players and resets unsaved board state.
 
 See [movement and delivery details](movement.md), [plugin loading](plugins.md),
 and [menu and dice behavior](menus.md) for the implementation notes.

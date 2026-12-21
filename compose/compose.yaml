@@ -10,11 +10,15 @@ services:
       - "127.0.0.1:18080:18080"
     environment:
       TABLETOP_WEBSOCKET_ALLOWED_ORIGINS: "${TABLETOP_WEBSOCKET_ALLOWED_ORIGINS:-}"
-      # Set these public settings to enable Discord sign-in.
-      OAUTH2_CLIENT_ID: "${OAUTH2_CLIENT_ID}"
-      # Public callback: https://vtt.kaeman.dev/auth/discord/callback
-      OAUTH2_REDIRECT_URL: "${OAUTH2_REDIRECT_URL}"
-      OAUTH2_CLIENT_SECRET_FILE: /run/secrets/oauth2_client_secret
+      # Choose one sign-in provider: Discord (default) or OIDC.
+      TABLETOP_AUTH_PROVIDER: "${TABLETOP_AUTH_PROVIDER:-discord}"
+      OIDC_ISSUER_URL: "${OIDC_ISSUER_URL:-}"
+      OIDC_DISPLAY_NAME: "${OIDC_DISPLAY_NAME:-}"
+      OIDC_ALLOW_HTTP: "${OIDC_ALLOW_HTTP:-false}"
+      AUTH_CLIENT_ID: "${AUTH_CLIENT_ID:-}"
+      # Register this exact HTTPS board callback with the chosen provider.
+      AUTH_REDIRECT_URL: "${AUTH_REDIRECT_URL:-}"
+      AUTH_CLIENT_SECRET_FILE: /run/secrets/oauth2_client_secret
       TABLETOP_ADMIN_USER_IDS: "${TABLETOP_ADMIN_USER_IDS:-}"
       # Use the bundled MongoDB service unless an external URI is supplied.
       TABLETOP_MONGODB_URI: "${TABLETOP_MONGODB_URI:-mongodb://mongo:27017}"

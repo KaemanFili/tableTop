@@ -37,7 +37,7 @@ type AccessLibrary struct {
 
 func NewAccessLibrary(dir string, admins []string, limits *StorageLimits) (*AccessLibrary, error) {
 	if len(admins) == 0 {
-		return nil, errors.New("set TABLETOP_ADMIN_USER_IDS to the Discord IDs of the server administrators")
+		return nil, errors.New("set TABLETOP_ADMIN_USER_IDS to the account IDs of the server administrators")
 	}
 	for _, id := range admins {
 		if strings.TrimSpace(id) == "" {

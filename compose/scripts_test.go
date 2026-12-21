@@ -141,6 +141,47 @@ func TestComposeOriginEnvironmentForwarding(t *testing.T) {
 	}
 }
 
+func TestComposeAuthenticationEnvironment(t *testing.T) {
+	settings := map[string]string{
+		"TABLETOP_AUTH_PROVIDER":  `"${TABLETOP_AUTH_PROVIDER:-discord}"`,
+		"OIDC_ISSUER_URL":         `"${OIDC_ISSUER_URL:-}"`,
+		"OIDC_DISPLAY_NAME":       `"${OIDC_DISPLAY_NAME:-}"`,
+		"OIDC_ALLOW_HTTP":         `"${OIDC_ALLOW_HTTP:-false}"`,
+		"AUTH_CLIENT_ID":          `"${AUTH_CLIENT_ID:-}"`,
+		"AUTH_REDIRECT_URL":       `"${AUTH_REDIRECT_URL:-}"`,
+		"AUTH_CLIENT_SECRET_FILE": "/run/secrets/oauth2_client_secret",
+		"TABLETOP_ADMIN_USER_IDS": `"${TABLETOP_ADMIN_USER_IDS:-}"`,
+	}
+	for _, path := range []string{"compose.yaml", "compose.dev.yaml"} {
+		t.Run(path, func(t *testing.T) {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := string(data)
+			if strings.Contains(text, "OAUTH2_") || strings.Contains(strings.ReplaceAll(text, "AUTH_CLIENT_SECRET_FILE", ""), "AUTH_CLIENT_SECRET") {
+				t.Fatal("legacy authentication variable or inline client secret")
+			}
+			for key, value := range settings {
+				if path == "compose.dev.yaml" {
+					value = `""`
+				}
+				entry := "\n      " + key + ":"
+				if strings.Count(text, entry) != 1 || !strings.Contains(text, entry+" "+value+"\n") {
+					t.Errorf("incorrect forwarding or clearing of %s", key)
+				}
+			}
+			if path == "compose.dev.yaml" {
+				if !strings.Contains(text, "\n    secrets: !reset []\n") || strings.Contains(text, "oauth2_client_secret") {
+					t.Fatal("development must clear the secret mount")
+				}
+			} else if !strings.Contains(text, "\n    secrets:\n      - oauth2_client_secret\n") || !strings.Contains(text, "\n  oauth2_client_secret:\n    file: ./secrets/oauth2_client_secret\n") {
+				t.Fatal("client secret must retain its existing file mount")
+			}
+		})
+	}
+}
+
 func TestComposeDevFlagIsExplicit(t *testing.T) {
 	root, _, _ := scriptFixture(t)
 	for _, args := range [][]string{{"compose.sh", "config"}, {"compose.sh", "-dev", "config"}} {

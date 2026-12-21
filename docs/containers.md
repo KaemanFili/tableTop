@@ -1,8 +1,33 @@
 # Running tableTop in containers
 
-Requires Docker with Compose. The Go build runs in a builder image;
-the final image contains the static executable, browser assets, templates, and
-HTTPS certificate bundle. It runs as UID/GID 10001 without a shell or compiler.
+This guide covers the [production stack](#start-the-app) in `compose/` and the
+optional [standalone Keycloak broker](#standalone-keycloak). You need Docker
+Compose v2. The app container runs as UID/GID 10001.
+
+For the root Compose files, follow the [private board](setup-local.md),
+[Discord](setup-discord.md) or [Keycloak](setup-keycloak.md) setup guide.
+
+## Authenticated local testing
+
+Follow the [Keycloak setup guide](setup-keycloak.md) to test sign-in and invitations with local accounts.
+
+Both `tabletop.localhost` and `auth.localhost` must resolve to `127.0.0.1`.
+If needed, temporarily add `127.0.0.1 tabletop.localhost auth.localhost` to
+`/etc/hosts`; bypass external proxies for both hosts.
+
+Sign in as `admin` to create a board and issue an invitation. In another disposable
+browser profile with the same demo CA, verify that `player` needs both the
+invitation and the board code, and `guest` cannot reuse the invitation. Only the
+owner is GM. **Sign out** closes the session and its sockets, ends Keycloak SSO
+and returns to `/login`.
+
+Use `root` for realm administration or `idp-manager` for the disabled
+[Google, Apple and Microsoft presets](authentication.md#google-apple-and-microsoft-through-keycloak).
+The latter can manage identity providers, not users or realm settings. Protect
+this account: whoever controls identity providers controls trusted sign-ins.
+Use test upstream credentials only; the provider must accept the local callback
+and be reachable by both the browser and Keycloak. An upstream login does not
+bypass tableTop invitations or grant GM access.
 
 ## Start the app
 
@@ -23,33 +48,28 @@ The private host directory restricts access to your user; the secret file must
 also be readable by the container's UID 10001. Compose file secrets preserve
 host file permissions.
 
-Put only the Discord client secret in `compose/secrets/oauth2_client_secret`, with no
+Put only the selected provider's client secret in `compose/secrets/oauth2_client_secret`, with no
 variable name or surrounding quotes. Create `compose/.env` with the public
 client ID, HTTPS callback, administrator IDs, and trusted WebSocket origins.
 Replace `board.example` below with your actual browser hostname; it is not a default:
 
 ```dotenv
-OAUTH2_CLIENT_ID=your-application-client-id
-OAUTH2_REDIRECT_URL=https://board.example/auth/discord/callback
+AUTH_CLIENT_ID=your-application-client-id
+AUTH_REDIRECT_URL=https://board.example/auth/discord/callback
 TABLETOP_ADMIN_USER_IDS=your-numeric-discord-user-id
 TABLETOP_WEBSOCKET_ALLOWED_ORIGINS=https://board.example
 ```
 
-The origin list is comma-separated HTTPS origins, not callback URLs: no path,
-trailing slash, query, fragment, userinfo, or wildcard. An optional nondefault port
-belongs in the origin. Missing, empty, or invalid configuration stops normal
-startup; there is no inferred domain or OAuth fallback. See
-[WebSocket origin rules](public-hosting.md#websocket-origins) for aliases and matching.
+This example uses Discord (default). For `TABLETOP_AUTH_PROVIDER=oidc`, use
+[the OIDC settings and client secret](authentication.md#openid-connect-oidc)
+instead.
 
-Compose mounts the client secret read-only as a file; its contents are not put
-in the container's environment. The app reads it at startup. `compose/secrets/` is excluded from Git and the Docker build context. See
-[Docker's Compose secrets guide](https://docs.docker.com/compose/how-tos/use-secrets/).
-Normal startup requires complete OAuth settings, administrator IDs, and the
-trusted-origin list. Run `./compose/compose.sh -dev up --build -d` for a private,
-unauthenticated HTTP development board; it uses a separate volume, no OAuth secret
-mount, and ignores `TABLETOP_WEBSOCKET_ALLOWED_ORIGINS`. See
-[public hosting](public-hosting.md) for development mode, server invitations,
-runtime limits, tunnel configuration, and backup/restore commands.
+List trusted HTTPS origins separated by commas, without paths or trailing slashes.
+Include a nondefault port if needed. See [WebSocket origin rules](public-hosting.md#websocket-origins).
+
+Compose mounts the client secret read-only. Keep it in `compose/secrets/`, which
+Git and the Docker build context exclude. For Cloudflare, follow the
+[tunnel instructions](public-hosting.md#cloudflare-tunnel-vtt).
 
 Compose interpolates these values into `compose/compose.yaml` and automatically
 loads `.env` beside that file when using the commands below. Exported shell
@@ -60,7 +80,7 @@ variables take precedence. To keep the name `compose/tabletop.env`, pass
 docker compose --env-file compose/tabletop.env -f compose/compose.yaml up --build -d
 ```
 
-The secret remains in its mounted file. [Discord setup](authentication.md)
+The secret remains in its mounted file. [Provider setup](authentication.md)
 covers application registration.
 
 Stop an existing host server using port 18080 before starting Compose:
@@ -70,18 +90,19 @@ docker compose -f compose/compose.yaml up --build -d
 docker compose -f compose/compose.yaml logs -f tabletop
 ```
 
-Open your configured HTTPS URL through a TLS-terminating reverse proxy. The app
-still listens on HTTP port 18080 behind it. For authenticated local testing, use
-local HTTPS; normal-mode HTTP localhost browser sockets no longer work. For private
-HTTP development instead, use explicit `-dev` and open `http://localhost:18080/`.
-Never publish the unauthenticated development board.
+Open the public HTTPS URL. Your proxy forwards requests to the HTTP backend on
+port `18080`. For private HTTP development, see [development mode](public-hosting.md#explicit-development-mode).
 
-Before upgrading an existing deployment, set the new origin list and use an HTTPS
-OAuth callback/browser URL. Recreate the service after configuration changes;
-there is no compatibility fallback for a missing list.
+## Restart or rebuild the app
 
-After changing `compose/.env`, `compose/compose.yaml`, or the secret file, recreate the service to load
-the new values:
+**Save live maps before restarting or recreating containers.** The following
+recreate and shutdown commands are for the **default deployment only**. Keep
+your original project, env file, volume names, database settings and overrides
+(including `-host-data` with the original UID/GID and `-tunnel` if used).
+Omitting the host-data override selects a different data directory.
+
+After changing `compose/.env`, `compose/compose.yaml`, or the secret file,
+recreate the service to load the new values:
 
 ```sh
 docker compose -f compose/compose.yaml up -d --force-recreate
@@ -109,6 +130,84 @@ script selects the classic builder, so Buildx is not required.
 `docker compose -f compose/compose.yaml down` stops the app and MongoDB and retains
 their data volumes.
 
+## Standalone Keycloak
+
+Use `compose/compose.keycloak.yaml` to host your own production OIDC provider.
+It runs Keycloak 26.8.3 and a private PostgreSQL 17.12 database. Configure the
+realm and HTTPS proxy separately. Requires Docker Compose 2.23.1 or later.
+
+### Provision broker secrets
+
+On the Docker host create a **new**, private directory outside the checkout.
+Example for Linux, run once in a subshell (stops if the directory exists):
+
+```sh
+(
+  set -eu
+  umask 077
+  mkdir -m 700 "$HOME/tabletop-broker"
+  cd "$HOME/tabletop-broker"
+  printf '%s\n' kc_service > db_username
+  printf '%s\n' initial_operator > admin_username
+  for f in postgres_password db_password admin_password; do
+    openssl rand -hex 32 > "$f"
+  done
+  chmod 444 postgres_password db_username db_password admin_username admin_password
+)
+```
+
+Keep the parent directory owner-only (0700); **never** put broadly readable
+files in a traversable directory. File-backed Compose secrets preserve host
+permissions. The individual read-only mounts must be readable by Keycloak
+(UID 1000) and/or PostgreSQL (including UID 999 in this image); narrowly scoped
+ACLs are another option. Use one nonempty raw value per file, a distinct
+non-superuser DB login and separate random passwords. Do not pass credentials
+in shell arguments, Compose variables or logs.
+
+Create `$HOME/tabletop-broker/broker.env` (0600). Replace every example,
+including absolute paths and proxy source address. Use a fixed public DNS name
+(optionally `:port`), **without** scheme, slash or realm path; Compose adds HTTPS.
+
+```dotenv
+KEYCLOAK_HOSTNAME=auth.example
+KEYCLOAK_PROXY_TRUSTED_ADDRESSES=192.0.2.10
+KEYCLOAK_POSTGRES_PASSWORD_FILE=/home/operator/tabletop-broker/postgres_password
+KEYCLOAK_DB_USERNAME_FILE=/home/operator/tabletop-broker/db_username
+KEYCLOAK_DB_PASSWORD_FILE=/home/operator/tabletop-broker/db_password
+KEYCLOAK_ADMIN_USERNAME_FILE=/home/operator/tabletop-broker/admin_username
+KEYCLOAK_ADMIN_PASSWORD_FILE=/home/operator/tabletop-broker/admin_password
+```
+
+### Publish and start the broker
+
+Configure a [restricted HTTPS proxy](public-hosting.md#keycloak-proxy) first.
+Trust only its actual source IPs as seen by Keycloak after Docker networking,
+not the example IP, client addresses or all networks. From the repository root
+with no exported overrides, define this helper in your shell:
+
+```sh
+broker() {
+  docker compose --env-file "$HOME/tabletop-broker/broker.env" \
+    -p tabletop-keycloak -f compose/compose.keycloak.yaml "$@"
+}
+broker up -d
+broker ps
+```
+
+Wait for startup. Via the restricted admin route, sign in to `master` using
+the bootstrap files. Create a permanent named administrator with MFA, test
+access in a separate browser, then delete the temporary account. All files
+remain required at startup. Editing them does not rotate credentials in an
+initialized database or recreate the bootstrap user. Coordinate database
+password changes with PostgreSQL and recreate the affected containers.
+
+[Provision the realm, client and upstream](authentication.md#openid-connect-oidc),
+verify exact HTTPS discovery and then start the board separately. Neither
+`compose.sh` nor the app's `down` manages Keycloak. To stop the broker, run
+`broker down` **without `-v`**. `broker up -d` reuses the project-scoped
+`postgres-data` volume. [Back it up separately](public-hosting.md#broker-recovery)
+before changes.
+
 ## Persistent data
 
 The storage location depends on how the app is started:
@@ -126,7 +225,7 @@ volume starts independently of that directory; switching to `-host-data` selects
 a different data source and does not migrate existing volume contents.
 
 The persistent server whitelist is `access.json` in the selected data location.
-Its `members` array contains admitted Discord user IDs; `invites` contains
+Its `members` array contains admitted Discord or internal OIDC IDs; `invites` contains
 pending invitation hashes and expiry times. For default Compose, the live file
 is `/app/data/access.json` inside the app container, not the repository's
 `data/access.json`. Administrators are configured separately through
@@ -222,15 +321,8 @@ curl --fail http://localhost:18080/
 ```
 
 The local HTTP curl only probes the backend/login redirect; it does not validate
-HTTPS or browser sockets. Open the configured HTTPS URL, finish Discord login,
+HTTPS or browser sockets. Open the configured HTTPS URL, finish sign-in,
 create a tabletop, and confirm session-prefixed `wss://` connections return 101.
 Reconnect after recreating the container to check persisted membership and saved
 maps. Keep runtime credentials out of build arguments and Dockerfile `ENV`
 instructions.
-
-## Possible future architecture
-
-Session creation could launch a dedicated container and Go process for each
-tabletop, with shared plugin metadata cached in Redis. This would require worker
-orchestration, session routing, and live-state persistence. See
-[proposed session workers](session-workers.md) for the design and tradeoffs.

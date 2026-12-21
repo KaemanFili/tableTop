@@ -7,9 +7,11 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 
+	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 	"tableTop/main/templates"
 )
@@ -21,14 +23,29 @@ type loginAttempt struct {
 	Expires  time.Time
 	ReturnTo string
 	Invite   string
+	Nonce    string
+	Verifier string
 }
 type loginData struct{ Error, LoginURL, ProviderName string }
 
-func safeReturn(path string) string {
-	parsed, err := url.Parse(path)
-	if err != nil || parsed.IsAbs() || parsed.Host != "" || !strings.HasPrefix(parsed.Path, "/sessions/") || strings.Contains(parsed.Path, "\\") {
+func safeReturn(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil || !strings.HasPrefix(raw, "/") || parsed.Host != "" || !strings.HasPrefix(parsed.Path, "/sessions/") || strings.ContainsAny(parsed.Path, "\\%\r\n\t") {
 		return ""
 	}
+	for part := range strings.SplitSeq(parsed.Path, "/") {
+		if part == "." || part == ".." {
+			return ""
+		}
+	}
+	clean := path.Clean(parsed.Path)
+	if !strings.HasPrefix(clean, "/sessions/") {
+		return ""
+	}
+	if strings.HasSuffix(parsed.Path, "/") {
+		clean += "/"
+	}
+	parsed.Path, parsed.RawPath = clean, ""
 	return parsed.RequestURI()
 }
 
@@ -62,25 +79,31 @@ func (m *Manager) login(w http.ResponseWriter, r *http.Request) {
 	}
 	state := rand.Text()
 	now := time.Now()
+	attempt := loginAttempt{Expires: now.Add(stateLifetime), ReturnTo: safeReturn(r.URL.Query().Get("next"))}
+	if invite := r.URL.Query().Get("invite"); len(invite) <= 128 {
+		attempt.Invite = invite
+	}
+	var options []oauth2.AuthCodeOption
+	if _, ok := m.provider.(tokenProvider); ok {
+		attempt.Nonce, attempt.Verifier = rand.Text(), oauth2.GenerateVerifier()
+		options = []oauth2.AuthCodeOption{oidc.Nonce(attempt.Nonce), oauth2.S256ChallengeOption(attempt.Verifier)}
+	}
 	m.mu.Lock()
 	for key, attempt := range m.states {
 		if !now.Before(attempt.Expires) {
 			delete(m.states, key)
 		}
 	}
-	invite := r.URL.Query().Get("invite")
-	if len(invite) > 128 {
-		invite = ""
-	}
 	if len(m.states) >= 1000 {
 		m.mu.Unlock()
 		http.Error(w, "Too many sign-in attempts. Try again shortly.", http.StatusTooManyRequests)
 		return
 	}
-	m.states[state] = loginAttempt{Expires: now.Add(stateLifetime), ReturnTo: safeReturn(r.URL.Query().Get("next")), Invite: invite}
+	m.states[state] = attempt
 	m.mu.Unlock()
 	m.setCookie(w, stateCookie, state, int(stateLifetime.Seconds()))
-	http.Redirect(w, r, m.oauth.AuthCodeURL(state), http.StatusFound)
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	http.Redirect(w, r, m.oauth.AuthCodeURL(state, options...), http.StatusFound)
 }
 
 func (m *Manager) callback(w http.ResponseWriter, r *http.Request) {
@@ -91,24 +114,15 @@ func (m *Manager) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	cookie, err := r.Cookie(stateCookie)
 	state := r.URL.Query().Get("state")
-	returnTo := "/lobby"
-	invite := ""
-	valid := err == nil && state != "" && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) == 1
-	if valid {
+	var attempt loginAttempt
+	if err == nil && state != "" && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) == 1 {
 		m.mu.Lock()
-		attempt, exists := m.states[state]
+		attempt = m.states[state]
 		delete(m.states, state)
 		m.mu.Unlock()
-		valid = exists && time.Now().Before(attempt.Expires)
-		if valid {
-			invite = attempt.Invite
-		}
-		if valid && attempt.ReturnTo != "" {
-			returnTo = attempt.ReturnTo
-		}
 	}
 	m.setCookie(w, stateCookie, "", -1)
-	if !valid {
+	if !time.Now().Before(attempt.Expires) {
 		http.Error(w, "Sign-in expired or invalid. Start again from /login.", http.StatusBadRequest)
 		return
 	}
@@ -117,21 +131,24 @@ func (m *Manager) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := context.WithValue(r.Context(), oauth2.HTTPClient, m.client)
-	token, err := m.oauth.Exchange(ctx, r.URL.Query().Get("code"))
+	var options []oauth2.AuthCodeOption
+	if attempt.Verifier != "" {
+		options = append(options, oauth2.VerifierOption(attempt.Verifier))
+	}
+	token, err := m.oauth.Exchange(ctx, r.URL.Query().Get("code"), options...)
 	if err != nil || token.AccessToken == "" || !strings.EqualFold(token.TokenType, "Bearer") {
 		m.loginError(w, "Sign-in failed. Please try again.", http.StatusBadGateway)
 		return
 	}
-	// Profile retrieval uses the library's authenticated transport with the
-	// same timeout and redirect policy as the token exchange.
-	client := oauth2.NewClient(ctx, oauth2.StaticTokenSource(token))
-	user, err := m.provider.User(ctx, client)
+	// OIDC verifies the ID token and nonce; profile-only providers use
+	// the access token with the exchange client's HTTP policy.
+	user, err := providerUser(ctx, m.provider, token, attempt.Nonce)
 	if err != nil || user.ID == "" || user.Name == "" {
 		m.loginError(w, "Sign-in failed. Please try again.", http.StatusBadGateway)
 		return
 	}
 	if m.config.Access != nil {
-		if err := m.config.Access.Admit(user.ID, invite); err != nil {
+		if err := m.config.Access.Admit(user.ID, attempt.Invite); err != nil {
 			m.loginError(w, "An administrator invitation is required to join this server. Ask your host for a new invitation link.", http.StatusForbidden)
 			return
 		}
@@ -141,11 +158,19 @@ func (m *Manager) callback(w http.ResponseWriter, r *http.Request) {
 		m.removeSession(old.Value)
 	}
 	user.IsGM = false
-	if !m.newSession(w, user) {
+	var logoutHint string
+	if p, ok := m.provider.(*oidcProvider); ok && p.logoutEndpoint != nil {
+		// UserFromToken verified this ID token. Never retain access or refresh tokens.
+		logoutHint, _ = token.Extra("id_token").(string)
+	}
+	if !m.newSession(w, user, logoutHint) {
 		m.loginError(w, "Too many login sessions. Sign out of an unused browser before trying again.", http.StatusTooManyRequests)
 		return
 	}
-	http.Redirect(w, r, returnTo, http.StatusSeeOther)
+	if attempt.ReturnTo == "" {
+		attempt.ReturnTo = "/lobby"
+	}
+	http.Redirect(w, r, attempt.ReturnTo, http.StatusSeeOther)
 }
 
 func (m *Manager) loginError(w http.ResponseWriter, message string, status int) {

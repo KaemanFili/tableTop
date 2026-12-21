@@ -3,14 +3,15 @@ package auth
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/time/rate"
@@ -22,6 +23,7 @@ type Config struct {
 	RedirectURL  string
 	HTTPClient   *http.Client
 	Provider     Provider
+	OIDC         *OIDCConfig
 	Access       Access
 }
 
@@ -70,45 +72,101 @@ type Manager struct {
 	socketCount             int
 }
 
-func FromEnvironment(access ...Access) (*Manager, error) {
-	secret, path := os.Getenv("OAUTH2_CLIENT_SECRET"), os.Getenv("OAUTH2_CLIENT_SECRET_FILE")
-	if secret != "" && path != "" {
-		return nil, errors.New("set only one of OAUTH2_CLIENT_SECRET and OAUTH2_CLIENT_SECRET_FILE")
+func AdministratorIDsFromEnvironment() []string {
+	ids := strings.FieldsFunc(os.Getenv("TABLETOP_ADMIN_USER_IDS"), func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+	if os.Getenv("TABLETOP_AUTH_PROVIDER") == "oidc" {
+		issuer := os.Getenv("OIDC_ISSUER_URL")
+		for i, subject := range ids {
+			ids[i] = OIDCUserID(issuer, subject)
+		}
 	}
-	if path != "" {
+	return ids
+}
+
+func FromEnvironment(access ...Access) (*Manager, error) {
+	config := Config{ClientID: os.Getenv("AUTH_CLIENT_ID"), ClientSecret: os.Getenv("AUTH_CLIENT_SECRET"), RedirectURL: os.Getenv("AUTH_REDIRECT_URL")}
+	issuer, label, allowHTTP := os.Getenv("OIDC_ISSUER_URL"), os.Getenv("OIDC_DISPLAY_NAME"), os.Getenv("OIDC_ALLOW_HTTP")
+	if allowHTTP != "" && allowHTTP != "true" && allowHTTP != "false" {
+		return nil, errors.New("OIDC_ALLOW_HTTP must be true or false")
+	}
+	switch os.Getenv("TABLETOP_AUTH_PROVIDER") {
+	case "", "discord":
+		if issuer != "" || label != "" || allowHTTP == "true" {
+			return nil, errors.New("set TABLETOP_AUTH_PROVIDER=oidc to use OIDC settings")
+		}
+	case "oidc":
+		if issuer == "" {
+			return nil, errors.New("set OIDC_ISSUER_URL when TABLETOP_AUTH_PROVIDER is oidc")
+		}
+		config.OIDC = &OIDCConfig{IssuerURL: issuer, DisplayName: label, AllowHTTP: allowHTTP == "true"}
+	default:
+		return nil, errors.New("TABLETOP_AUTH_PROVIDER must be discord or oidc")
+	}
+	if path := os.Getenv("AUTH_CLIENT_SECRET_FILE"); path != "" {
+		if config.ClientSecret != "" {
+			return nil, errors.New("set only one of AUTH_CLIENT_SECRET and AUTH_CLIENT_SECRET_FILE")
+		}
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("read OAUTH2_CLIENT_SECRET_FILE: %w", err)
+			return nil, errors.New("could not read AUTH_CLIENT_SECRET_FILE")
 		}
-		secret = strings.TrimSpace(string(data))
+		config.ClientSecret = strings.TrimSpace(string(data))
 	}
-	config := Config{ClientID: os.Getenv("OAUTH2_CLIENT_ID"), ClientSecret: secret, RedirectURL: os.Getenv("OAUTH2_REDIRECT_URL")}
 	if len(access) > 0 {
 		config.Access = access[0]
 	}
-	if config.ClientID == "" && config.ClientSecret == "" && config.RedirectURL == "" {
+	if config.OIDC == nil && config.ClientID == "" && config.ClientSecret == "" && config.RedirectURL == "" {
 		return nil, nil
 	}
 	return New(config)
 }
 
+func providerHTTPClient(base *http.Client) *http.Client {
+	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if base != nil {
+		client.Transport = base.Transport
+	}
+	return client
+}
+
 func New(config Config) (*Manager, error) {
-	if config.ClientID == "" || config.ClientSecret == "" || config.RedirectURL == "" {
-		return nil, errors.New("set OAUTH2_CLIENT_ID, OAUTH2_REDIRECT_URL, and either OAUTH2_CLIENT_SECRET_FILE or OAUTH2_CLIENT_SECRET")
+	if strings.TrimSpace(config.ClientID) == "" || strings.TrimSpace(config.ClientSecret) == "" || config.RedirectURL == "" {
+		return nil, errors.New("set AUTH_CLIENT_ID, AUTH_REDIRECT_URL, and either AUTH_CLIENT_SECRET_FILE or AUTH_CLIENT_SECRET")
 	}
 	redirect, err := url.Parse(config.RedirectURL)
-	if err != nil || redirect.Host == "" || redirect.User != nil || redirect.RawQuery != "" || redirect.Fragment != "" || redirect.RawPath != "" || !callbackPathPattern.MatchString(redirect.Path) {
-		return nil, errors.New("OAUTH2_REDIRECT_URL must be an absolute URL with a callback path under /auth/, such as /auth/callback")
+	if err != nil || redirect.Hostname() == "" || redirect.User != nil || redirect.RawQuery != "" || redirect.ForceQuery || strings.Contains(config.RedirectURL, "#") || redirect.RawPath != "" || !callbackPathPattern.MatchString(redirect.Path) {
+		return nil, errors.New("AUTH_REDIRECT_URL must be an absolute URL with a callback path under /auth/, such as /auth/callback")
+	}
+	if redirect.Port() != "" || strings.HasSuffix(redirect.Host, ":") {
+		if port, err := strconv.ParseUint(redirect.Port(), 10, 16); err != nil || port == 0 {
+			return nil, errors.New("AUTH_REDIRECT_URL contains an invalid port")
+		}
 	}
 	loopback := redirect.Hostname() == "localhost" || redirect.Hostname() == "127.0.0.1" || redirect.Hostname() == "::1"
 	if redirect.Scheme != "https" && !(redirect.Scheme == "http" && loopback) {
-		return nil, errors.New("use HTTPS for OAUTH2_REDIRECT_URL, or HTTP on localhost for development")
+		return nil, errors.New("use HTTPS for AUTH_REDIRECT_URL, or HTTP on localhost for development")
 	}
 	client := config.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	}
 	provider := config.Provider
+	if config.OIDC != nil {
+		if provider != nil {
+			return nil, errors.New("configure either Provider or OIDC, not both")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		provider, err = NewOIDCProvider(context.WithValue(ctx, oauth2.HTTPClient, client), *config.OIDC, config.ClientID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if p, ok := provider.(*oidcProvider); ok {
+		if p.clientID != config.ClientID {
+			return nil, errors.New("OIDC client ID does not match provider")
+		}
+		client = p.client
+	} else if client == nil {
+		client = providerHTTPClient(nil)
+	}
 	if provider == nil {
 		provider = NewDiscordProvider()
 	}
