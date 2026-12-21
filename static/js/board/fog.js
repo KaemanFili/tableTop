@@ -3,9 +3,9 @@
     const canvas = document.getElementById('fog-layer');
     const context = canvas.getContext('2d');
     const confirmed = document.createElement('canvas');
-    confirmed.width = canvas.width;
-    confirmed.height = canvas.height;
     const confirmedContext = confirmed.getContext('2d');
+    const confirmedMarks = [];
+    let gridWidth, gridHeight;
     const error = document.getElementById('utility-error');
     const pending = new Map();
     let renderFrame = null;
@@ -48,6 +48,21 @@
         });
     }
 
+    function resizeFog() {
+        if (gridWidth === boardGeometry.width && gridHeight === boardGeometry.height) return;
+        gridWidth = boardGeometry.width;
+        gridHeight = boardGeometry.height;
+        // Keep native resolution for small boards and cap both backing stores.
+        const pixels = Math.min(40, 2560 / Math.max(gridWidth, gridHeight));
+        canvas.width = confirmed.width = Math.round(gridWidth * pixels);
+        canvas.height = confirmed.height = Math.round(gridHeight * pixels);
+        // Changing artwork without clearing the board keeps marks in grid coordinates.
+        for (const mark of confirmedMarks) paint(confirmedContext, mark);
+        renderPending();
+    }
+    document.addEventListener('boardBoundsChanged', resizeFog);
+    resizeFog();
+
     function paint(target, mark) {
         if (mark.mode === 'fill') {
             target.globalCompositeOperation = 'source-over';
@@ -55,23 +70,26 @@
             target.fillRect(0, 0, canvas.width, canvas.height);
             return;
         }
+        target.save();
+        target.scale(canvas.width / gridWidth, canvas.height / gridHeight);
         target.globalCompositeOperation = mark.mode === 'erase' ? 'destination-out' : 'source-over';
-        target.strokeStyle = '#111827';
-        target.lineWidth = mark.width * canvas.width / 64;
-        target.lineCap = 'round';
-        target.lineJoin = 'round';
         target.beginPath();
-        const pixels = point => ({x: point.x * canvas.width / 64, y: point.y * canvas.height / 64});
-        const first = pixels(mark.points[0]);
-        target.moveTo(first.x, first.y);
-        // A round zero-length segment paints or erases a single click.
-        target.lineTo(first.x, first.y);
-        for (const point of mark.points.slice(1)) {
-            const pixel = pixels(point);
-            target.lineTo(pixel.x, pixel.y);
+        const first = mark.points[0];
+        if (mark.points.length === 1) {
+            // Some canvas renderers skip zero-length strokes, even with round caps.
+            target.fillStyle = '#111827';
+            target.arc(first.x, first.y, mark.width / 2, 0, Math.PI * 2);
+            target.fill();
+        } else {
+            target.strokeStyle = '#111827';
+            target.lineWidth = mark.width;
+            target.lineCap = 'round';
+            target.lineJoin = 'round';
+            target.moveTo(first.x, first.y);
+            for (let i = 1; i < mark.points.length; i++) target.lineTo(mark.points[i].x, mark.points[i].y);
+            target.stroke();
         }
-        target.stroke();
-        target.globalCompositeOperation = 'source-over';
+        target.restore();
     }
 
     function renderPending() {
@@ -140,6 +158,7 @@
         lastPoint = null;
         batch = null;
         pending.clear();
+        confirmedMarks.length = 0;
         confirmedContext.clearRect(0, 0, canvas.width, canvas.height);
         renderPending();
     }
@@ -148,6 +167,7 @@
     document.addEventListener('boardResync', resetDrawing);
     document.addEventListener('fogMark', event => {
         const mark = event.detail;
+        confirmedMarks.push(mark);
         paint(confirmedContext, mark);
         pending.delete(mark.id);
         queueRender();

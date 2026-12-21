@@ -247,6 +247,14 @@ func (p Pack) defaultMap(entry mapEntry, id string) (mapEntry, error) {
 	entry.Source = p.source(entry.Key)
 	entry.ReadOnly = true
 	entry.HasSavedBoard = entry.BoardFile != ""
+	// Unpositioned artwork-only defaults have no saved coordinates to preserve.
+	if !entry.HasSavedBoard && entry.GridWidth == 0 && entry.GridHeight == 0 && entry.OffsetX == 0 && entry.OffsetY == 0 {
+		if err := entry.SetPadding(model.DefaultGridPadding); err != nil {
+			return entry, err
+		}
+		entry.OffsetX = (float64(entry.GridWidth) - entry.Width) / 2
+		entry.OffsetY = (float64(entry.GridHeight) - entry.Height) / 2
+	}
 	entry.Artwork = p.reference("map", id)
 	if err := entry.Validate(); err != nil {
 		return entry, err
@@ -254,18 +262,15 @@ func (p Pack) defaultMap(entry mapEntry, id string) (mapEntry, error) {
 	if err := p.addImage("map", id, entry.Image, 10<<20); err != nil {
 		return entry, err
 	}
-	return entry, p.validateBoardFile(entry.BoardFile)
-}
-func (p Pack) validateBoardFile(path string) error {
-	if path == "" {
-		return nil
+	if entry.BoardFile != "" {
+		p.reader.files[entry.BoardFile] = p.bounds.Content
+		_, err := p.board(entry)
+		return entry, err
 	}
-	p.reader.files[path] = p.bounds.Content
-	_, err := p.board(path)
-	return err
+	return entry, nil
 }
-func (p Pack) board(path string) (*model.SavedBoard, error) {
-	data, err := p.read(path, p.bounds.Content)
+func (p Pack) board(entry mapEntry) (*model.SavedBoard, error) {
+	data, err := p.read(entry.BoardFile, p.bounds.Content)
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +283,7 @@ func (p Pack) board(path string) (*model.SavedBoard, error) {
 			return nil, err
 		}
 	}
-	return &b, b.Validate()
+	return &b, b.ValidateForMap(&entry.MapDefinition)
 }
 func (p Pack) resolveUnit(unit *model.UnitData) error {
 	id, reference, err := p.unitImage(unit.ImageID)
@@ -338,7 +343,7 @@ func (p Pack) LoadMap(id string) (model.MapDefinition, error) {
 	m := e.MapDefinition
 	if e.BoardFile != "" {
 		var err error
-		m.Board, err = p.board(e.BoardFile)
+		m.Board, err = p.board(e)
 		if err != nil {
 			return model.MapDefinition{}, err
 		}

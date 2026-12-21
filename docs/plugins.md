@@ -42,6 +42,12 @@ grid width/height/offsets, and optional `boardFile` referring to a SavedBoard JS
 object. An omitted board starts empty. Board files are loaded when selected;
 map listings and thumbnails do not load saved boards.
 
+`width` and `height` size the artwork in squares. Set `gridWidth` and `gridHeight`
+together (whole squares, 1–128) to specify the playable area. The image must fit
+inside it. Without explicit grid dimensions, artwork-only defaults with zero
+offsets are centered with five squares of padding per side. Maps with a `boardFile`
+or custom offsets retain the 64 × 64 grid unless dimensions are specified.
+
 ```json
 [
   {

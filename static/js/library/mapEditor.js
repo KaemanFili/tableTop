@@ -17,54 +17,67 @@
         const fit = document.getElementById('fit-map-image');
         const center = document.getElementById('center-map-image');
         const preview = document.getElementById('map-preview');
+        const board = document.getElementById('map-preview-board');
+        const padding = document.getElementById('map-padding');
+        const gridSize = document.getElementById('map-grid-size');
         const error = document.getElementById('map-preview-error');
-        let url = null;
-        let baseWidth = 20;
-        let baseHeight = 20;
-        let drag = null;
-        const clamp = value => Math.max(0.1, Math.min(64, value));
+        const cell = 16;
         const round = value => Number(value.toFixed(3));
+        let url = null;
+        let baseWidth, baseHeight, columns, rows;
+        let drag = null;
 
-        function render() {
-            for (const [property, input] of Object.entries({width, height, left: x, top: y})) {
-                image.style[property] = `${Number(input.value) * 16}px`;
-            }
-            zoomValue.value = `${Math.round(Number(zoom.value) * 100)}%`;
+        function position(left, top) {
+            x.value = round(Math.max(0, Math.min(columns - Number(width.value), left)));
+            y.value = round(Math.max(0, Math.min(rows - Number(height.value), top)));
+            image.style.left = `${Number(x.value) * cell}px`;
+            image.style.top = `${Number(y.value) * cell}px`;
         }
-        function resize() {
-            width.value = round(baseWidth * Number(zoom.value));
-            height.value = round(baseHeight * Number(zoom.value));
-            render();
+        function centerImage() {
+            position((columns - Number(width.value)) / 2, (rows - Number(height.value)) / 2);
+            preview.scrollTo((columns * cell - preview.clientWidth) / 2, (rows * cell - preview.clientHeight) / 2);
         }
-        zoom.addEventListener('input', resize);
+        function resize(preservePosition = false) {
+            if (image.hidden || !padding.validity.valid) return;
+            const margin = padding.valueAsNumber;
+            const available = 128 - 2 * margin;
+            // Keep the slider on whole percentages and never exceed the grid limit.
+            zoom.max = Math.min(4, Math.floor(100 * available / Math.max(baseWidth, baseHeight)) / 100);
+            const scale = zoom.valueAsNumber;
+            width.value = Math.max(0.1, round(baseWidth * scale));
+            height.value = Math.max(0.1, round(baseHeight * scale));
+            columns = Math.ceil(Number(width.value)) + 2 * margin;
+            rows = Math.ceil(Number(height.value)) + 2 * margin;
+            board.style.width = `${columns * cell}px`;
+            board.style.height = `${rows * cell}px`;
+            image.style.width = `${Number(width.value) * cell}px`;
+            image.style.height = `${Number(height.value) * cell}px`;
+            zoomValue.value = `${Math.round(scale * 100)}%`;
+            gridSize.value = `Grid: ${columns} × ${rows}`;
+            if (preservePosition) position(Number(x.value), Number(y.value));
+            else centerImage();
+        }
+        zoom.addEventListener('input', () => resize());
+        padding.addEventListener('input', () => resize());
         fit.addEventListener('click', () => {
             zoom.value = '1';
-            x.value = y.value = '0';
             resize();
-            preview.scrollTo(0, 0);
         });
-        center.addEventListener('click', () => {
-            x.value = round((64 - Number(width.value)) / 2);
-            y.value = round((64 - Number(height.value)) / 2);
-            render();
-            preview.scrollTo({left: 32 * 16 - preview.clientWidth / 2,
-                top: 32 * 16 - preview.clientHeight / 2});
-        });
+        center.addEventListener('click', centerImage);
         preview.addEventListener('keydown', event => {
             if (image.hidden) return;
             const direction = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[event.key];
             if (!direction) return;
             event.preventDefault();
             const step = event.shiftKey ? 1 : 0.25;
-            x.value = round(Math.max(-64, Math.min(64, Number(x.value) + direction[0] * step)));
-            y.value = round(Math.max(-64, Math.min(64, Number(y.value) + direction[1] * step)));
-            render();
+            position(Number(x.value) + direction[0] * step, Number(y.value) + direction[1] * step);
         });
         file.addEventListener('change', () => {
             if (url) URL.revokeObjectURL(url);
             image.hidden = true;
             error.hidden = true;
             zoom.disabled = fit.disabled = center.disabled = true;
+            gridSize.value = '';
             drag = null;
             file.setCustomValidity('');
             const upload = file.files[0];
@@ -80,22 +93,17 @@
             image.src = url;
         });
         image.addEventListener('load', () => {
-            const scale = Math.min(1 / 40, 64 / image.naturalWidth, 64 / image.naturalHeight);
-            if (form.dataset.preserveFit !== 'true') {
-                width.value = round(clamp(image.naturalWidth * scale));
-                height.value = round(clamp(image.naturalHeight * scale));
-                x.value = y.value = '0';
-            }
-            baseWidth = Number(width.value);
-            baseHeight = Number(height.value);
-            zoom.min = Math.max(0.25, 0.1 / baseWidth, 0.1 / baseHeight);
-            zoom.max = Math.min(4, 64 / baseWidth, 64 / baseHeight);
+            const preserveFit = form.dataset.preserveFit === 'true';
+            const scale = Math.min(1 / 40, 128 / image.naturalWidth, 128 / image.naturalHeight);
+            baseWidth = preserveFit ? Number(width.value) : image.naturalWidth * scale;
+            baseHeight = preserveFit ? Number(height.value) : image.naturalHeight * scale;
+            zoom.max = '4';
             zoom.value = '1';
             zoom.disabled = fit.disabled = center.disabled = false;
             file.setCustomValidity('');
             form.dataset.preserveFit = 'false';
             image.hidden = false;
-            render();
+            resize(preserveFit);
         });
         image.addEventListener('error', () => {
             error.textContent = 'This image could not be previewed. Choose another image.';
@@ -108,15 +116,12 @@
             event.preventDefault();
             preview.focus({preventScroll: true});
             drag = {mouseX: event.clientX, mouseY: event.clientY, x: Number(x.value), y: Number(y.value),
-                preview, scrollX: preview.scrollLeft, scrollY: preview.scrollTop};
+                scrollX: preview.scrollLeft, scrollY: preview.scrollTop};
         });
         function move(event) {
             if (!drag) return;
-            x.value = round(Math.max(-64, Math.min(64, drag.x +
-                (event.clientX - drag.mouseX + drag.preview.scrollLeft - drag.scrollX) / 16)));
-            y.value = round(Math.max(-64, Math.min(64, drag.y +
-                (event.clientY - drag.mouseY + drag.preview.scrollTop - drag.scrollY) / 16)));
-            render();
+            position(drag.x + (event.clientX - drag.mouseX + preview.scrollLeft - drag.scrollX) / cell,
+                drag.y + (event.clientY - drag.mouseY + preview.scrollTop - drag.scrollY) / cell);
         }
         const finish = () => { drag = null; };
         document.addEventListener('mousemove', move);
@@ -128,13 +133,10 @@
             document.removeEventListener('mouseup', finish);
             window.removeEventListener('blur', finish);
         };
-        render();
     }
     document.addEventListener('htmx:afterSwap', event => {
         if (event.detail.target.id === 'map-editor') setup();
     });
-    document.addEventListener('click', event => {
-        if (event.target.closest('[data-close-map-editor]')) dispose();
-    });
+    document.getElementById('map-editor')?.addEventListener('mapEditorClosed', () => dispose());
     setup();
 })();

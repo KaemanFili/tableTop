@@ -33,11 +33,8 @@
             return;
         }
         const squares = Number(input.value) / 40;
-        // Match each renderer: SVG pen uses cells; canvas fog spans the whole grid.
-        const width = squares * (tool === 'pen' ? cell.width : bounds.width / 64);
-        const height = squares * (tool === 'pen' ? cell.height : bounds.height / 64);
-        cursor.style.width = `${width}px`;
-        cursor.style.height = `${height}px`;
+        cursor.style.width = `${squares * cell.width}px`;
+        cursor.style.height = `${squares * cell.height}px`;
         cursor.style.left = `${pointer.x}px`;
         cursor.style.top = `${pointer.y}px`;
         cursor.hidden = false;

@@ -22,16 +22,16 @@ func (h *WebSocketHandler) updateFog(owner string, data []byte) error {
 	if len(mark.Points) == 0 || len(mark.Points) > 16 || math.IsNaN(mark.Width) || math.IsInf(mark.Width, 0) || mark.Width < 0.25 || mark.Width > 6 {
 		return nil
 	}
-	for _, point := range mark.Points {
-		if !validRulerPoint(&point) {
-			return nil
-		}
-	}
 	mark.ID, mark.Owner = owner+"/"+mark.ID, owner
 	h.boardMutex.Lock()
 	defer h.boardMutex.Unlock()
 	if mark.Generation != h.boardGeneration {
 		return nil
+	}
+	for _, point := range mark.Points {
+		if !h.currentMap.ContainsPoint(&point) {
+			return nil
+		}
 	}
 	if len(h.fogMarks) >= model.MaxFogMarks || len(mark.Points) > model.MaxBoardPoints-h.drawingPoints {
 		return model.ErrCapacity

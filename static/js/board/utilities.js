@@ -46,7 +46,7 @@
 
     }
 
-    function selectTool(tool) {
+    function selectTool(tool, source = 'toolbar') {
         if (rulers.has(rulerID)) {
             sendRuler(true);
             removeRuler(rulerID);
@@ -60,7 +60,7 @@
         fogEraserButton?.setAttribute('aria-pressed', String(tool === 'fog-eraser'));
         error.hidden = true;
         measuring = false;
-        document.dispatchEvent(new CustomEvent('toolChanged', {detail: {tool}}));
+        document.dispatchEvent(new CustomEvent('toolChanged', {detail: {tool, source}}));
     }
 
     document.getElementById('utilities-controls').addEventListener('click', event => {
@@ -75,9 +75,9 @@
         const tool = button === fogButton ? 'fog' : 'fog-eraser';
         selectTool(document.body.dataset.tool === tool ? '' : tool);
     });
-    document.addEventListener('uiVisibilityChanged', event => { if (!event.detail.visible) selectTool(''); });
+    document.addEventListener('uiVisibilityChanged', event => { if (!event.detail.visible) selectTool('', 'visibility'); });
     document.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && !event.defaultPrevented) selectTool('');
+        if (event.key === 'Escape' && !event.defaultPrevented) selectTool('', 'escape');
     });
 
     function cellSize() {

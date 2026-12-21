@@ -124,7 +124,9 @@ func TestBrowserSync(t *testing.T) {
 	})
 	server := newTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gateMutex.Lock()
-		hold := kind != "" && ((kind == "spawn" && r.Method == http.MethodPost && r.URL.Path == "/unit") || (kind == "refresh" && r.URL.Path == "/loadExistingUnits"))
+		hold := (kind == "spawn" && r.Method == http.MethodPost && r.URL.Path == "/unit") ||
+			(kind == "refresh" && r.URL.Path == "/loadExistingUnits") ||
+			(kind == "map" && r.Method == http.MethodGet && r.URL.Path == "/map-library")
 		signal, unblock := ready, release
 		if hold {
 			kind = ""

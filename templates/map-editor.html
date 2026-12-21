@@ -17,12 +17,17 @@
     <p id="map-image-help">PNG, JPEG, or GIF. Up to 10 MB and 4096 × 4096 pixels.</p>
     <fieldset>
         <legend>Fit map to grid</legend>
-        <p id="map-fit-help">Drag the image to align it with the grid, then use Zoom to resize it. Arrow keys move it; Shift moves it farther.</p>
+        <div class="map-grid-settings">
+            <label for="map-padding">Padding per side</label>
+            <input type="number" id="map-padding" name="padding" min="0" max="63" step="1" required value="{{ .Padding }}" aria-describedby="map-fit-help">
+            <output id="map-grid-size" for="map-padding map-zoom"></output>
+        </div>
+        <p id="map-fit-help">Padding adds empty squares around the image. The grid can be up to 128 × 128. Drag or use arrow keys to align the image; hold Shift for larger steps.</p>
         <div id="map-preview" tabindex="0" role="group" aria-label="Reposition map image" aria-describedby="map-fit-help">
             <div id="map-preview-board"><img id="map-preview-image" alt="Map preview" draggable="false" hidden></div>
         </div>
         <label for="map-zoom">Zoom <output id="map-zoom-value" for="map-zoom">100%</output></label>
-        <input id="map-zoom" type="range" min="0.25" max="4" step="0.01" value="1" disabled>
+        <input id="map-zoom" type="range" min="0.01" max="4" step="0.01" value="1" disabled>
         <input id="map-width" name="width" type="hidden" value="{{ .Width }}">
         <input id="map-height" name="height" type="hidden" value="{{ .Height }}">
         <input id="map-offset-x" name="offsetX" type="hidden" value="{{ .OffsetX }}">

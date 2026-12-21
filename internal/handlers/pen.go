@@ -26,17 +26,17 @@ func (h *WebSocketHandler) updatePen(owner string, data []byte) error {
 	if update.Offset < 0 || len(update.Points) > 16 || (len(update.Points) == 0 && !update.Finished) {
 		return nil
 	}
-	for _, point := range update.Points {
-		if !validRulerPoint(&point) {
-			return nil
-		}
-	}
 	update.ID = owner + "/" + update.ID
 	update.Owner = owner
 	h.boardMutex.Lock()
 	defer h.boardMutex.Unlock()
 	if update.Generation != h.boardGeneration {
 		return nil
+	}
+	for _, point := range update.Points {
+		if !h.currentMap.ContainsPoint(&point) {
+			return nil
+		}
 	}
 	if h.erasedStrokes[update.ID] {
 		return nil

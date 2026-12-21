@@ -1,5 +1,6 @@
 :root {
-  /*--cell-size: calc(min(100vw, 100vh) / 64);*/
+  --grid-width: 64;
+  --grid-height: 64;
   --cell-size: 40px; 
   --token-background: #303030;
   --ui-surface: #20242c;
@@ -32,15 +33,16 @@ body, html {
   top: 0;
   left: 0;
   transform-origin: 0 0;
-  width: calc(var(--cell-size) * 64);
-  height: calc(var(--cell-size) * 64);
+}
+
+#board-world, .grid-wrapper {
+  width: calc(var(--cell-size) * var(--grid-width));
+  height: calc(var(--cell-size) * var(--grid-height));
 }
 
 .grid-wrapper {
   position: relative;
   display: block;
-  width: calc(var(--cell-size) * 64);
-  height: calc(var(--cell-size) * 64);
   background-color: darkgray;
 }
 
@@ -90,9 +92,20 @@ body, html {
 
 #map-preview-board {
   position: relative;
-  width: 1024px;
-  height: 1024px;
+  margin-inline: auto;
+  background: darkgray;
+  overflow: hidden;
 }
+
+.map-grid-settings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+#create-map-form #map-padding { width: 5rem; }
+#map-grid-size { margin-left: auto; font-variant-numeric: tabular-nums; }
 
 #map-preview-board::after {
   content: '';
@@ -220,12 +233,11 @@ body.map-panning * {
   user-select: none;
 }
 
-/* One tiled background replaces 4,096 cell elements and their layout work. */
 .grid {
   position: relative;
   z-index: 2;
-  width: calc(var(--cell-size) * 64);
-  height: calc(var(--cell-size) * 64);
+  width: 100%;
+  height: 100%;
   /* Solid lines with a light edge stay visible over both light and dark maps. */
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cpath d='M.5 40V.5H40' fill='none' stroke='white' stroke-opacity='.4' stroke-width='3'/%3E%3Cpath d='M.5 40V.5H40' fill='none' stroke='black' stroke-opacity='.6'/%3E%3C/svg%3E");
   background-size: var(--cell-size) var(--cell-size);
@@ -475,6 +487,7 @@ body.map-panning * {
   gap: 6px;
 }
 
+#toggle-ui-controls,
 #ui-overlay .utility-button,
 #board-controls .utility-button {
   display: flex;
@@ -1512,7 +1525,8 @@ body[data-tool="fog-eraser"] #grid-container {
 #board-controls #board-zoom-controls button:hover,
 #board-controls #roll-dice:hover { background: var(--ui-raised); }
 #board-controls #board-zoom-reset { min-width: 58px; color: var(--ui-muted); }
-#board-controls #roll-dice { width: 68px; height: 44px; border: 1px solid var(--ui-border); border-radius: 8px; background: var(--ui-surface); }
+#toggle-ui-controls, #board-zoom-controls, #board-controls #roll-dice { width: 68px; box-sizing: border-box; }
+#toggle-ui-controls, #board-controls #roll-dice { height: 44px; }
 #board-zoom-reset { font-variant-numeric: tabular-nums; }
 
 /* Board gestures own the viewport; DOM swaps must not reposition its scroll anchor. */
@@ -1556,7 +1570,6 @@ body[data-tool="fog-eraser"] #grid-container {
   #ui-overlay .utility-button,
   #board-controls .utility-button { width: 48px; height: 48px; }
   #board-controls #board-zoom-controls button { min-height: 44px; min-width: 44px; font-size: 0.9375rem; }
-  #spawn-menu-toggle { font-size: 1rem; }
   .spawn-menu { font-size: 1rem; }
   .spawn-menu p,
   .library-search,
@@ -1583,7 +1596,8 @@ body[data-tool="fog-eraser"] #grid-container {
 
 #board-extent { position: relative; overflow: hidden; }
 
-#toggle-ui-controls { position: fixed; top: 1rem; right: 1rem; z-index: 1200; min-height: 40px; padding: 8px 12px; }
+#toggle-ui-controls { position: fixed; top: 1rem; right: 1rem; z-index: 1200; }
+#toggle-ui-controls[aria-expanded="true"] .eye-slash { display: none; }
 #board-controls { top: 4rem; }
 #board-controls[hidden], #mobile-tools-toggle[hidden] { display: none; }
 #mobile-tools-toggle, #mobile-brush-settings, .mobile-sheet-close { display: none; }
@@ -1591,12 +1605,11 @@ body[data-ui-hidden="true"] :is(#ui-overlay, #board-controls, #mobile-tools-togg
   #dice-notifications, #token-menu, #token-statuses, #token-status-tooltip, #touch-hover-tooltip, #brush-cursor, #dice-layer) { display: none; }
 
 @media (max-width: 700px) {
-  #toggle-ui-controls { top: max(8px, env(safe-area-inset-top)); right: 8px; min-height: 44px; font-size: 0.875rem; }
+  #toggle-ui-controls { top: max(8px, env(safe-area-inset-top)); right: 8px; }
   #mobile-tools-toggle { display: block; position: fixed; left: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 1100; min-height: 48px; max-width: 130px; font-size: 0.875rem; }
   #board-controls { top: max(60px, calc(52px + env(safe-area-inset-top))); right: 8px; }
   #ui-overlay { top: auto; left: 8px; right: 8px; bottom: calc(72px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; box-sizing: border-box; }
   #spawn-controls, #utilities-controls, #gm-controls, #gm-panel:not([hidden]) { display: contents; }
-  #spawn-menu-toggle { grid-column: span 2; }
   #ui-overlay .utility-button { width: 100%; }
   #mobile-brush-settings { grid-column: span 2; }
   #signed-in-user { position: static; transform: none; grid-column: 1 / -1; max-width: none; justify-content: space-between; flex-wrap: wrap; padding: 0; border: 0; }

@@ -155,7 +155,7 @@ clicks, Escape, dragging, scrolling, resizing the window, and board replacement
 close the menu. Removal keeps the saved library entry, shared artwork, and other
 copies available. `DELETE /unit/{id}` removes a placed token; repeating it succeeds.
 
-The base menu shows one **Spawn unit** button. It opens a library with independently
+The **Spawn unit** button (horned monster head) opens a library with independently
 collapsible PC and NPC lists. Each entry shows a name and image; selecting it
 spawns a copy on the tabletop. Knight (PC) and Goblin (NPC) are included initially.
 Each list separates **Your units** from a collapsed **Defaults** dropdown. The
@@ -207,13 +207,16 @@ restoring cleared content. Connected clients cancel active gestures and pending
 drawing batches when they receive `boardCleared`.
 
 **Create New Map** opens a form with a name, image upload, and a grid preview.
-Drag the preview image to align it with the grid, and use the Zoom slider to resize
-it while preserving its proportions, like the unit image editor. Arrow keys move
-the image; Shift moves it farther. Fit image resets the size and position, and
-Center image centers it on the board. The map fits within the current 64 × 64 board
-without preset size categories. **Save and Use Map** stores the
-image and dimensions, then displays it beneath the grid, drawings, and tokens on
-every board. Existing tokens and drawings remain in place. Cancel discards the form.
+The grid fits the image with **5 squares of padding per side** by default. For
+example, a 20 × 10 map gets a 30 × 20 grid. Adjust padding (0–63) and zoom to
+preview the final dimensions, up to 128 × 128. Empty boards and older saved maps
+keep their 64 × 64 grid and coordinates.
+
+The image starts centered. Drag or use the arrow keys to align it; hold Shift for
+larger steps. **Fit image** resets the zoom and centers the image. **Center image**
+keeps the current zoom. **Save and Use Map** displays the map for everyone. If
+existing content won't fit, increase padding or save and clear the board first.
+New units spawn at the center of the artwork on maps with variable grids.
 PNG, JPEG, and GIF images up to 10 MB and 4096 × 4096 pixels are supported.
 Saved maps live in `data/maps.json` and `data/maps/`; the currently displayed map
 is kept in memory and resets when the server restarts.
@@ -228,8 +231,8 @@ its map definition in `data/maps.json`, with the original image in `data/maps/`
 and token artwork in `data/images/` or `static/images/`. Keep these together when
 backing up. Use Load Map to restore this content, including after a server restart.
 
-Use **Hide UI** in the top-right corner to hide all controls, menus, and dice
-notifications. The button stays visible as **Show UI** to bring them back. Hiding
+Click the eye in the top-right corner to hide the controls, menus, and dice
+notifications. Click the crossed-out eye to bring them back. Hiding
 the UI also deselects the current tool so you can pan freely. This affects only
 your browser. On phones, **Tools** opens a compact tray; choosing a tool closes
 it. Menus open as scrollable sheets with a **Close** button, leaving part of the

@@ -28,8 +28,11 @@ func TestIndexRendersSpawnControls(t *testing.T) {
 	if strings.Contains(body, "{{") || strings.Contains(body, "}}") {
 		t.Fatal("index contains unrendered template instructions")
 	}
-	if !strings.Contains(body, "Spawn unit") || strings.Contains(body, "Create new unit") || strings.Contains(body, `id="pc-list"`) {
+	if !strings.Contains(body, `aria-label="Spawn unit"`) || strings.Contains(body, "Create new unit") || strings.Contains(body, `id="pc-list"`) {
 		t.Fatal("initial page must show only the Spawn unit entry")
+	}
+	if !strings.Contains(body, `aria-label="Hide UI"`) || !strings.Contains(body, `title="Hide UI"`) {
+		t.Fatal("initial UI toggle must be labeled Hide UI")
 	}
 }
 

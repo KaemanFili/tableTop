@@ -75,7 +75,7 @@ func (h *EndpointHandler) validateMapForLoad(w http.ResponseWriter, definition m
 		return false
 	}
 	board := definition.Board
-	if err := board.Validate(); err != nil {
+	if err := board.ValidateForMap(&definition); err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return false
 	}
@@ -141,6 +141,14 @@ func (h *EndpointHandler) deleteMap(w http.ResponseWriter, r *http.Request) {
 	ws := h.webSocketHandler
 	ws.boardMutex.Lock()
 	id := r.PathValue("id")
+	if ws.currentMap != nil && ws.currentMap.ID == id {
+		board := ws.snapshotBoardLocked()
+		if !boardFits(&board, nil) {
+			ws.boardMutex.Unlock()
+			http.Error(w, "Current board content won’t fit the default grid. Save and clear the board before deleting this map.", http.StatusConflict)
+			return
+		}
+	}
 	if err := h.mapLibrary.Delete(id); err != nil {
 		ws.boardMutex.Unlock()
 		if errors.Is(err, persistence.ErrReadOnly) {

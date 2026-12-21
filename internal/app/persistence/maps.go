@@ -214,6 +214,9 @@ func (l *MapLibrary) SaveBoard(definition model.MapDefinition, board model.Saved
 	if !board.WithinLimits() {
 		return model.ErrCapacity
 	}
+	if err := board.ValidateBounds(&definition); err != nil {
+		return err
+	}
 	definition.Artwork = l.maps[definition.ID].Artwork
 	if _, _, err := l.mapArtwork(l.maps[definition.ID]); err != nil {
 		return err
@@ -240,6 +243,9 @@ func (l *MapLibrary) SaveBoard(definition model.MapDefinition, board model.Saved
 func (l *MapLibrary) Create(definition model.MapDefinition, pngImage []byte) (model.MapDefinition, error) {
 	definition.Name = strings.TrimSpace(definition.Name)
 	if err := definition.Validate(); err != nil {
+		return model.MapDefinition{}, err
+	}
+	if err := definition.Board.ValidateBounds(&definition); err != nil {
 		return model.MapDefinition{}, err
 	}
 	if len(pngImage) == 0 && definition.Artwork == nil {

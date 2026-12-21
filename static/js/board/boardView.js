@@ -25,9 +25,12 @@
     }
 
     function clearMap() {
+        if (!currentMap) return;
         currentMap = null;
         if (pendingFrame !== null) cancelAnimationFrame(pendingFrame);
         pendingFrame = null;
+        allowRoomForMap(null);
+        initialView();
     }
 
     function artworkKey(definition) {
@@ -36,10 +39,13 @@
     }
 
     function allowRoomForMap(definition) {
-        world.style.marginLeft = `calc(var(--cell-size) * ${Math.max(0, -definition.offsetX)})`;
-        world.style.marginTop = `calc(var(--cell-size) * ${Math.max(0, -definition.offsetY)})`;
-        world.style.width = `calc(var(--cell-size) * ${Math.max(64, definition.offsetX + definition.width)})`;
-        world.style.height = `calc(var(--cell-size) * ${Math.max(64, definition.offsetY + definition.height)})`;
+        boardGeometry.setGrid(definition);
+        // Legacy artwork may extend beyond the playable grid on any side.
+        const {offsetX = 0, offsetY = 0, width = 0, height = 0} = definition || {};
+        world.style.marginLeft = `calc(var(--cell-size) * ${Math.max(0, -offsetX)})`;
+        world.style.marginTop = `calc(var(--cell-size) * ${Math.max(0, -offsetY)})`;
+        world.style.width = `calc(var(--cell-size) * ${Math.max(boardGeometry.width, offsetX + width)})`;
+        world.style.height = `calc(var(--cell-size) * ${Math.max(boardGeometry.height, offsetY + height)})`;
         document.dispatchEvent(new CustomEvent('boardBoundsChanged'));
     }
 
@@ -50,7 +56,7 @@
             return;
         }
         const changed = !currentMap || artworkKey(currentMap) !== artworkKey(next) ||
-            ['width', 'height', 'offsetX', 'offsetY'].some(key => currentMap[key] !== next[key]);
+            ['width', 'height', 'offsetX', 'offsetY', 'gridWidth', 'gridHeight'].some(key => currentMap[key] !== next[key]);
         currentMap = next;
         if (changed) {
             allowRoomForMap(next);

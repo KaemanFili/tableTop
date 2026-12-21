@@ -79,16 +79,18 @@ In [static/js/board/fog.js](../static/js/board/fog.js), `paint()` draws both fog
 canvas. The operation changes according to the mark's mode:
 
 ```js
+target.save();
+target.scale(canvas.width / gridWidth, canvas.height / gridHeight);
 target.globalCompositeOperation = mark.mode === 'erase'
     ? 'destination-out'
     : 'source-over';
 
-target.lineWidth = mark.width * canvas.width / 64;
+target.lineWidth = mark.width;
 target.lineCap = 'round';
 target.lineJoin = 'round';
 // Build the path from mark.points, then apply it.
 target.stroke();
-target.globalCompositeOperation = 'source-over';
+target.restore();
 ```
 
 `source-over` adds fog to the canvas. `destination-out` removes existing pixels
@@ -120,9 +122,9 @@ The erase action is sent as a brush mark. This example uses a client-local ID:
 ```
 
 Fog widths are transmitted in **grid squares**: `40 px / 40 = 1 square`.
-The canvas covers 64 squares and currently has a 2560 px backing image, so this
-mark erases a 40 px diameter at the standard grid size. Changing the displayed
-grid size scales the fog and its holes together. Pen stroke widths, by contrast,
+The canvas uses up to 40 pixels per square, with its longest edge capped at
+2560 pixels. The drawing transform scales both axes to the active grid so fog
+and erasure cover the same number of squares at any resolution. Pen stroke widths, by contrast,
 are transmitted as pixel values at the standard 40 px grid size and converted
 when rendered or checked for contact.
 

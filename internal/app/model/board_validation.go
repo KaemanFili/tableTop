@@ -4,6 +4,10 @@ import "errors"
 
 // Validate checks stored content before any live board is cleared.
 func (b *SavedBoard) Validate() error {
+	return b.ValidateForMap(nil)
+}
+
+func (b *SavedBoard) ValidateForMap(m *MapDefinition) error {
 	if !b.WithinLimits() {
 		return ErrCapacity
 	}
@@ -16,25 +20,24 @@ func (b *SavedBoard) Validate() error {
 		}
 	}
 	for _, stroke := range b.Strokes {
-		if err := validateSavedStroke(stroke); err != nil {
-			return err
+		if stroke.Type != "penStroke" || !statusColorPattern.MatchString(stroke.Color) || !finiteRange(stroke.Width, 1, 240) || len(stroke.Points) == 0 || len(stroke.Points) > 8192 {
+			return errors.New("invalid saved stroke")
 		}
 	}
 	for _, mark := range b.Fog {
-		if err := validateSavedFog(mark); err != nil {
-			return err
+		if mark.Type == "fogMark" && mark.Mode == "fill" && mark.Width == 0 && len(mark.Points) == 0 {
+			continue
+		}
+		if mark.Type != "fogMark" || (mark.Mode != "paint" && mark.Mode != "erase") || !finiteRange(mark.Width, 0.25, 6) || len(mark.Points) == 0 {
+			return errors.New("invalid saved fog")
 		}
 	}
 	for _, ruler := range b.Rulers {
-		if err := validateSavedRuler(ruler); err != nil {
-			return err
+		if ruler.Type != "rulerChanged" {
+			return errors.New("invalid saved ruler")
 		}
 	}
-	return nil
-}
-
-func validBoardPoint(point BoardPoint) bool {
-	return finiteRange(point.X, 0, 64) && finiteRange(point.Y, 0, 64)
+	return b.ValidateBounds(m)
 }
 
 func validateSavedUnit(unit UnitData) error {
@@ -52,36 +55,29 @@ func validateSavedUnit(unit UnitData) error {
 	return nil
 }
 
-func validateSavedStroke(stroke PenStroke) error {
-	if stroke.Type != "penStroke" || !statusColorPattern.MatchString(stroke.Color) || !finiteRange(stroke.Width, 1, 240) || len(stroke.Points) == 0 || len(stroke.Points) > 8192 {
-		return errors.New("invalid saved stroke")
-	}
-	for _, point := range stroke.Points {
-		if !validBoardPoint(point) {
-			return errors.New("invalid saved stroke point")
-		}
-	}
-	return nil
-}
-
-func validateSavedFog(mark FogMark) error {
-	if mark.Type == "fogMark" && mark.Mode == "fill" && mark.Width == 0 && len(mark.Points) == 0 {
+// ValidateBounds checks geometry independently of legacy content and capacity rules.
+func (b *SavedBoard) ValidateBounds(m *MapDefinition) error {
+	if b == nil {
 		return nil
 	}
-	if mark.Type != "fogMark" || (mark.Mode != "paint" && mark.Mode != "erase") || !finiteRange(mark.Width, 0.25, 6) || len(mark.Points) == 0 {
-		return errors.New("invalid saved fog")
-	}
-	for _, point := range mark.Points {
-		if !validBoardPoint(point) {
-			return errors.New("invalid saved fog point")
+	for _, stroke := range b.Strokes {
+		for _, point := range stroke.Points {
+			if !m.ContainsPoint(&point) {
+				return errors.New("invalid saved stroke point")
+			}
 		}
 	}
-	return nil
-}
-
-func validateSavedRuler(ruler BoardRuler) error {
-	if ruler.Type != "rulerChanged" || ruler.Start == nil || ruler.End == nil || !validBoardPoint(*ruler.Start) || !validBoardPoint(*ruler.End) {
-		return errors.New("invalid saved ruler")
+	for _, mark := range b.Fog {
+		for _, point := range mark.Points {
+			if !m.ContainsPoint(&point) {
+				return errors.New("invalid saved fog point")
+			}
+		}
+	}
+	for _, ruler := range b.Rulers {
+		if !m.ContainsPoint(ruler.Start) || !m.ContainsPoint(ruler.End) {
+			return errors.New("invalid saved ruler")
+		}
 	}
 	return nil
 }

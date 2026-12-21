@@ -37,7 +37,9 @@
     applyMobileLayout();
     mobile.addEventListener('change', applyMobileLayout);
     toolsToggle.addEventListener('click', () => setToolsOpen(!toolsOpen));
-    document.addEventListener('toolChanged', () => {
+    let editorRequest = null;
+    document.addEventListener('toolChanged', event => {
+        if (event.detail.source === 'toolbar') closePanel('map-editor');
         if (mobile.matches) setToolsOpen(false);
         const tool = document.body.dataset.tool;
         toolsToggle.textContent = tool ? `${tool.replaceAll('-', ' ')} · Tools` : 'Tools';
@@ -57,9 +59,15 @@
         }
     }
     function closePanel(id) {
+        // A pending picker or form request can outlive a still-hidden panel.
+        if (id === 'map-editor') editorRequest = null;
         const panel = document.getElementById(id);
         if (!panel || panel.hidden) return;
         panel.hidden = true;
+        if (id === 'map-editor') {
+            panel.dispatchEvent(new CustomEvent('mapEditorClosed'));
+            panel.replaceChildren();
+        }
         if (id === 'spawn-menu') htmx.ajax('GET', boardURL('/spawn-menu'), {target: '#spawn-controls', swap: 'outerHTML'});
     }
     function closePanels() {
@@ -68,11 +76,12 @@
     }
     addCloseButtons();
     document.addEventListener('uiPanelOpening', event => {
-        if (!mobile.matches || event.detail.id === 'session-users') return;
+        const id = event.detail.id;
+        if (id === 'session-users') return;
+        if (id !== 'map-editor') closePanel('map-editor');
+        if (!mobile.matches) return;
         setToolsOpen(false);
-        for (const id of ['spawn-menu', 'map-editor']) {
-            if (id !== event.detail.id) closePanel(id);
-        }
+        if (id !== 'spawn-menu') closePanel('spawn-menu');
     });
     document.addEventListener('click', event => {
         if (event.target.closest('[data-mobile-close-panel]')) {
@@ -95,8 +104,8 @@
         toolsToggle.hidden = hidden;
         setToolsOpen(false);
         document.dispatchEvent(new CustomEvent('uiVisibilityChanged', {detail: {visible: !hidden}}));
-        toggle.textContent = hidden ? 'Show UI' : 'Hide UI';
-        toggle.title = hidden ? 'Show controls' : 'Hide controls';
+        toggle.title = hidden ? 'Show UI' : 'Hide UI';
+        toggle.setAttribute('aria-label', toggle.title);
         toggle.setAttribute('aria-expanded', String(!hidden));
     });
     document.addEventListener('htmx:afterSwap', event => {
@@ -108,7 +117,10 @@
 
     gmButton?.addEventListener('click', () => {
         gmPanel.hidden = !gmPanel.hidden;
-        if (gmPanel.hidden) closeMapOptions();
+        if (gmPanel.hidden) {
+            closeMapOptions();
+            closePanel('map-editor');
+        }
         const label = gmPanel.hidden ? 'Show GM controls' : 'Hide GM controls';
         gmButton.title = label;
         gmButton.setAttribute('aria-label', label);
@@ -158,8 +170,18 @@
         }
     });
     const editor = document.getElementById('map-editor');
+    // Only the latest undismissed request owns the panel. Do not abort server writes.
+    document.addEventListener('htmx:beforeSend', ({detail}) => {
+        if (detail.target === editor) editorRequest = detail.xhr;
+    });
+    editor.addEventListener('htmx:beforeSwap', ({detail}) => {
+        if (detail.xhr !== editorRequest) detail.shouldSwap = false;
+    });
+    document.addEventListener('htmx:afterRequest', ({detail}) => {
+        if (detail.xhr === editorRequest) editorRequest = null;
+    });
     for (const id of ['create-map', 'load-map']) document.getElementById(id).addEventListener('htmx:afterRequest', event => {
-        if (!event.detail.successful) {
+        if (event.detail.xhr === editorRequest && !event.detail.successful) {
             error.textContent = 'Could not open maps. Try again.';
             error.hidden = false;
         }
@@ -185,17 +207,20 @@
         }
     });
     editor.addEventListener('htmx:afterRequest', event => {
-        if (!event.detail.elt?.matches('[data-load-map], [data-delete-map]') || event.detail.successful) return;
+        if (event.detail.xhr !== editorRequest || !event.detail.elt?.matches('[data-load-map], [data-delete-map]') || event.detail.successful) return;
         const message = document.getElementById('map-picker-error');
         if (!message) return;
-        message.textContent = event.detail.elt.matches('[data-delete-map]')
-            ? 'Could not delete the saved map. Try again.' : 'Could not load the saved map. Try again.';
+        const deleting = event.detail.elt.matches('[data-delete-map]');
+        if (deleting && event.detail.xhr.status === 409) {
+            message.textContent = event.detail.xhr.responseText.trim();
+        } else {
+            message.textContent = deleting ? 'Could not delete the saved map. Try again.' : 'Could not load the saved map. Try again.';
+        }
         message.hidden = false;
     });
     editor.addEventListener('click', event => {
         if (event.target.closest('[data-close-map-editor]')) {
-            editor.hidden = true;
-            editor.replaceChildren();
+            closePanel('map-editor');
             mapButton.focus({preventScroll: true});
         }
     });
@@ -215,7 +240,13 @@
         }
     });
     mapButton.addEventListener('click', () => {
+        if (!editor.hidden) {
+            closePanel('map-editor');
+            mapButton.focus({preventScroll: true});
+            return;
+        }
         if (!mapOptions.hidden) {
+            editorRequest = null;
             closeMapOptions();
             return;
         }

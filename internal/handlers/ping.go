@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+
+	"tableTop/main/internal/app/model"
 )
 
 type boardPing struct {
@@ -22,7 +24,7 @@ func (h *EndpointHandler) pingBoard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Choose a point on the board.", http.StatusBadRequest)
 		return
 	}
-	if decoder.Decode(new(any)) != io.EOF || *ping.X < 0 || *ping.Y < 0 || *ping.X > 1000000 || *ping.Y > 1000000 {
+	if decoder.Decode(new(any)) != io.EOF || *ping.X < 0 || *ping.Y < 0 {
 		http.Error(w, "Choose a point on the board.", http.StatusBadRequest)
 		return
 	}
@@ -35,6 +37,11 @@ func (h *EndpointHandler) pingBoard(w http.ResponseWriter, r *http.Request) {
 	defer ws.boardMutex.Unlock()
 	if ping.Generation != ws.boardGeneration {
 		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	width, height := ws.currentMap.GridSize()
+	if *ping.X >= width*model.CellPixels || *ping.Y >= height*model.CellPixels {
+		http.Error(w, "Choose a point on the board.", http.StatusBadRequest)
 		return
 	}
 	ws.broadcastUnitsLocked(data)

@@ -90,7 +90,9 @@ async function testSpawnResponseOrdering(browser) {
         }
         d.addEventListener('htmx:afterSettle', settled);
     });
-    d.getElementById('spawn-menu-toggle').click();
+    const spawn = d.getElementById('spawn-menu-toggle');
+    assert(spawn.querySelector('svg') && spawn.getAttribute('aria-label') === 'Spawn unit', 'Spawn unit icon or label missing');
+    spawn.click();
     await menuReady;
     assert(d.querySelector('.library-unit'), 'Unit library did not open');
     d.querySelector('.library-unit').click();
@@ -258,11 +260,24 @@ async function testDiceRoller(browser) {
     const toggle = d.getElementById('toggle-ui-controls');
     const button = d.getElementById('roll-dice');
     const panel = d.getElementById('dice-menu');
+    function assertToggle(expanded) {
+        const label = expanded ? 'Hide UI' : 'Show UI';
+        assert(toggle.matches('button') && toggle.getBoundingClientRect().height > 0, `${label} button is unavailable`);
+        assert(toggle.getAttribute('aria-label') === label && toggle.title === label, `${label} label or title is incorrect`);
+        assert(toggle.getAttribute('aria-expanded') === String(expanded), `${label} expanded state is incorrect`);
+        const slash = toggle.querySelector('svg path.eye-slash');
+        assert(slash && (w.getComputedStyle(slash).display === 'none') === expanded, `${label} eye slash visibility is incorrect`);
+    }
+    assertToggle(true);
+    for (const control of [button, d.getElementById('board-zoom-controls')]) {
+        assert(control.getBoundingClientRect().width === toggle.getBoundingClientRect().width, 'Right toolbar widths do not match');
+    }
     assert(button.getBoundingClientRect().top >= toggle.getBoundingClientRect().bottom, 'Dice button is not below Hide UI');
     toggle.click();
     assert(d.getElementById('ui-overlay').hidden && button.getBoundingClientRect().height === 0, 'Hide UI left the dice controls visible');
-    assert(toggle.getBoundingClientRect().height > 0 && toggle.textContent === 'Show UI', 'Show UI is unavailable');
+    assertToggle(false);
     toggle.click();
+    assertToggle(true);
     assert(!w.performance.getEntriesByType('resource').some(entry => entry.name.includes('/vendor/dice-box-')), 'Dice animation loaded before opening the roller');
     button.click();
     assert(!panel.hidden && button.getAttribute('aria-expanded') === 'true', 'Dice menu did not open');
@@ -490,7 +505,112 @@ async function testLibrarySearch(browser) {
     search('map-library-search', '');
     assert(visibleEntries('maps').length === 2, 'Clearing map search did not restore entries');
     await until(() => !d.querySelector('#map-editor.htmx-settling'), 'Map menu refresh did not settle');
-    d.querySelector('#map-editor [data-close-map-editor]').click();
+    const mapButton = d.getElementById('utility-map');
+    mapButton.click();
+    assert(d.getElementById('map-editor').hidden && d.getElementById('map-options').hidden,
+        'Map icon should close Load Map without opening Map Options');
+    assert(d.activeElement === mapButton, 'Closing Load Map did not return focus to the map icon');
+    mapButton.click();
+    assert(!d.getElementById('map-options').hidden, 'Map icon did not reopen Map Options');
+    d.getElementById('create-map').click();
+    await until(() => d.getElementById('create-map-form') && !d.querySelector('#map-editor.htmx-settling'), 'Create New Map did not open');
+    mapButton.click();
+    assert(d.getElementById('map-editor').hidden && !d.getElementById('create-map-form') && d.getElementById('map-options').hidden,
+        'Map icon should cancel Create New Map without opening Map Options');
+    await control('arm', 'map');
+    mapButton.click();
+    const load = d.getElementById('load-map');
+    load.click();
+    await control('ready');
+    const pen = d.getElementById('utility-pen');
+    pen.focus();
+    pen.click();
+    await control('release');
+    await until(() => !load.classList.contains('htmx-request'), 'Delayed map request did not finish');
+    assert(d.getElementById('map-editor').hidden && !d.getElementById('map-library-search') && d.activeElement === pen,
+        'Delayed map response reopened the picker or stole focus from Pen');
+    pen.click();
+    for (const [index, tool] of ['pen', 'eraser', 'ruler', 'ping', 'fog', 'fog-eraser'].entries()) {
+        mapButton.click();
+        d.getElementById(index % 2 ? 'create-map' : 'load-map').click();
+        const editor = d.getElementById('map-editor');
+        await until(() => !editor.hidden && !editor.classList.contains('htmx-settling'), `Map panel did not open before ${tool}`);
+        const button = d.getElementById(`utility-${tool}`);
+        button.click();
+        assert(editor.hidden && !editor.childElementCount && d.body.dataset.tool === tool, `${tool} did not dismiss the map panel and activate`);
+        button.click();
+    }
+}
+
+async function testNewMapPlacement(browser) {
+    const {w, d, remoteSpawn, units} = browser;
+    const [emptyMap] = await (await fetch('/browser/maps')).json();
+    await fetch(`/map-library/${emptyMap.id}/load?gm=true`, {method: 'POST'});
+    await until(() => d.getElementById('map-layer').alt === emptyMap.name && !units().length, 'Could not prepare empty map');
+    d.getElementById('utility-map').click();
+    d.getElementById('create-map').click();
+    await until(() => d.getElementById('create-map-form'), 'Map editor did not open');
+    const canvas = d.createElement('canvas');
+    canvas.width = 800;
+    canvas.height = 400;
+    const blob = await new Promise(resolve => canvas.toBlob(resolve));
+    const files = new w.DataTransfer();
+    files.items.add(new w.File([blob], 'map.png', {type: 'image/png'}));
+    const file = d.getElementById('map-image');
+    file.files = files.files;
+    file.dispatchEvent(new w.Event('change'));
+    const zoom = d.getElementById('map-zoom');
+    await until(() => !zoom.disabled, 'Map preview did not load');
+    const preview = d.getElementById('map-preview');
+    const check = (x, y) => {
+        const data = new w.FormData(file.form);
+        assert(Number(data.get('offsetX')) === x && Number(data.get('offsetY')) === y, `Expected map offsets ${x}, ${y}`);
+    };
+    const padding = d.getElementById('map-padding');
+    const size = d.getElementById('map-grid-size');
+    assert(padding.value === '5' && size.value === 'Grid: 30 \u00d7 20', `Wrong default padding or grid: ${padding.value}, ${size.value}`);
+    check(5, 5);
+    zoom.value = '2';
+    zoom.dispatchEvent(new w.Event('input'));
+    assert(size.value === 'Grid: 50 \u00d7 30', 'Zoom did not resize the grid');
+    preview.dispatchEvent(new w.KeyboardEvent('keydown', {key: 'ArrowRight'}));
+    check(5.25, 5);
+    preview.dispatchEvent(new w.KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+    assert(file.isConnected && !d.getElementById('map-editor').hidden && file.files.length === 1 && zoom.value === '2',
+        'Escape discarded the map draft');
+    check(5.25, 5);
+    d.getElementById('fit-map-image').click();
+    check(5, 5);
+    padding.value = '0';
+    padding.dispatchEvent(new w.Event('input'));
+    check(0, 0);
+    zoom.value = '4';
+    zoom.dispatchEvent(new w.Event('input'));
+    padding.value = '63';
+    padding.dispatchEvent(new w.Event('input'));
+    assert(size.value === 'Grid: 128 \u00d7 127', `Padding did not constrain zoom: ${size.value}`);
+    padding.value = '24';
+    padding.dispatchEvent(new w.Event('input'));
+    zoom.value = '4';
+    zoom.dispatchEvent(new w.Event('input'));
+    check(24, 24);
+    assert(size.value === 'Grid: 128 \u00d7 88', 'Wrong custom padding');
+    d.getElementById('map-name').value = 'Wide map';
+    file.form.requestSubmit();
+    await until(() => d.getElementById('map-layer').alt === 'Wide map', 'Dynamic map did not save');
+    const grid = d.getElementById('grid-container');
+    const fog = d.getElementById('fog-layer');
+    assert(grid.offsetWidth === 5120 && grid.offsetHeight === 3520, 'Wrong rectangular board dimensions');
+    assert(fog.width === 2560 && fog.height === 1760, 'Fog canvas did not scale to the grid');
+    assert(d.getElementById('drawing-layer').getAttribute('viewBox') === '0 0 128 88', 'Drawing layer did not resize');
+    const bounds = grid.getBoundingClientRect();
+    const point = w.eval('boardGeometry').point(grid, {clientX: bounds.right, clientY: bounds.bottom});
+    assert(point.x === 128 && point.y === 88, 'Far edge coordinates did not resize');
+    await remoteSpawn();
+    await until(() => units().length === 1, 'Missing dynamic map token');
+    const token = units()[0];
+    assert(token.offsetLeft === 2540 && token.offsetTop === 1740, 'Spawn was not centered on the map');
+    await testToolsAcrossZoomLevels(browser, 128, 88, 70, 68);
 }
 
 async function testMapViewCentering(browser) {
@@ -517,6 +637,7 @@ async function testMapViewCentering(browser) {
         return map;
     }
     const first = await load('Forest Clearing');
+    assert(browser.d.getElementById('grid-container').offsetWidth === 2560 && browser.d.getElementById('fog-layer').height === 2560, 'Legacy grid was not restored');
     browser.d.getElementById('board-viewport').scrollBy(100, 80);
     const left = browser.d.getElementById('board-viewport').scrollLeft, top = browser.d.getElementById('board-viewport').scrollTop;
     browser.d.dispatchEvent(new browser.w.CustomEvent('boardMapChanged', {detail: {map: first}}));
@@ -1076,7 +1197,7 @@ async function testBoardZoomKeepsUIFixed(browser) {
     assert(zoom.scale === 1, 'Reset zoom did not restore 100%');
 }
 
-async function testToolsAcrossZoomLevels(browser) {
+async function testToolsAcrossZoomLevels(browser, columns = 64, rows = 64, x = 2, y = 3) {
     const {w, d, mouse} = browser;
     const zoom = w.eval('boardZoom');
     const viewport = d.getElementById('board-viewport');
@@ -1085,9 +1206,9 @@ async function testToolsAcrossZoomLevels(browser) {
         zoom.setScale(scale);
         viewport.scrollBy({left: 27, top: 19, behavior: 'instant'});
         let bounds = grid.getBoundingClientRect();
-        const cellX = bounds.width / 64, cellY = bounds.height / 64;
-        const start = {x: bounds.left + 2 * cellX, y: bounds.top + 3 * cellY};
-        const end = {x: bounds.left + 4 * cellX, y: bounds.top + 3 * cellY};
+        const cellX = bounds.width / columns, cellY = bounds.height / rows;
+        const start = {x: bounds.left + x * cellX, y: bounds.top + y * cellY};
+        const end = {x: start.x + 2 * cellX, y: start.y};
         if (d.body.dataset.tool !== 'ruler') d.getElementById('utility-ruler').click();
         mouse(grid, 'mousedown', start.x, start.y);
         mouse(d, 'mousemove', end.x, end.y);
@@ -1108,7 +1229,7 @@ async function testToolsAcrossZoomLevels(browser) {
         await until(async () => {
             const strokes = (await (await fetch('/browser/gestures')).json()).strokes;
             return Object.entries(strokes).some(([id, stroke]) => !oldIDs.includes(id) && stroke.finished &&
-                stroke.points[0].x === 2 && stroke.points[0].y === 3 && stroke.points.at(-1).x === 4 && stroke.points.at(-1).y === 3);
+                stroke.points[0].x === x && stroke.points[0].y === y && stroke.points.at(-1).x === x + 2 && stroke.points.at(-1).y === y);
         }, `Drawing coordinates drifted at ${scale}x`);
         const path = d.querySelector('#drawing-layer path:last-child');
         // A horizontal round-capped stroke extends half its height past each endpoint.
@@ -1265,6 +1386,7 @@ const scenarios = [
     ['automatic reconnect and resync', testAutomaticReconnect],
     ['fog thickness and whole board actions', testFogBoardActions],
     ['session users and roller names', testSessionUsers],
+    ['new map placement on grid', testNewMapPlacement],
     ['map view centers on load and reload', testMapViewCentering],
 ];
 

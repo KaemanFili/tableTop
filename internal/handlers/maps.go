@@ -20,8 +20,9 @@ const maxMapImageBytes = 10 << 20
 
 type mapEditorData struct {
 	model.MapDefinition
-	Error string
-	Saved bool
+	Padding int
+	Error   string
+	Saved   bool
 }
 
 func (h *EndpointHandler) requireMapGM(w http.ResponseWriter, r *http.Request) bool {
@@ -52,14 +53,18 @@ func (h *EndpointHandler) newMapForm(w http.ResponseWriter, r *http.Request) {
 	if !h.requireMapGM(w, r) {
 		return
 	}
-	h.renderMapEditor(w, mapEditorData{MapDefinition: model.MapDefinition{Width: 20, Height: 20}})
+	h.renderMapEditor(w, defaultMapEditor())
+}
+
+func defaultMapEditor() mapEditorData {
+	return mapEditorData{MapDefinition: model.MapDefinition{Width: 20, Height: 20}, Padding: model.DefaultGridPadding}
 }
 
 func (h *EndpointHandler) createMap(w http.ResponseWriter, r *http.Request) {
 	if !h.requireMapGM(w, r) {
 		return
 	}
-	data := mapEditorData{MapDefinition: model.MapDefinition{Width: 20, Height: 20}}
+	data := defaultMapEditor()
 	fail := func(message string) {
 		data.Error = message
 		h.renderMapEditor(w, data)
@@ -73,7 +78,7 @@ func (h *EndpointHandler) createMap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer r.MultipartForm.RemoveAll()
-	if err := parseMapForm(r, &data.MapDefinition); err != nil {
+	if err := parseMapForm(r, &data); err != nil {
 		fail(err.Error())
 		return
 	}
@@ -85,6 +90,11 @@ func (h *EndpointHandler) createMap(w http.ResponseWriter, r *http.Request) {
 	ws := h.webSocketHandler
 	ws.boardMutex.Lock()
 	defer ws.boardMutex.Unlock()
+	board := ws.snapshotBoardLocked()
+	if !boardFits(&board, &data.MapDefinition) {
+		fail("Current board content won’t fit. Increase the grid size or save and clear the board first.")
+		return
+	}
 	definition, err := h.mapLibrary.Create(data.MapDefinition, image)
 	if err != nil {
 		log.Println("Save map:", err)
@@ -102,12 +112,22 @@ func (h *EndpointHandler) createMap(w http.ResponseWriter, r *http.Request) {
 	}{"boardMapChanged", definition})
 	ws.broadcastUnitsLocked(message)
 	w.Header().Set("HX-Trigger", "mapSaved")
-	h.renderMapEditor(w, mapEditorData{MapDefinition: definition, Saved: true})
+	data.MapDefinition, data.Saved = definition, true
+	h.renderMapEditor(w, data)
 }
 
 // Update the definition before validation so errors preserve submitted values.
-func parseMapForm(r *http.Request, definition *model.MapDefinition) error {
+func parseMapForm(r *http.Request, data *mapEditorData) error {
+	definition := &data.MapDefinition
 	definition.Name = strings.TrimSpace(r.FormValue("name"))
+	_, padded := r.Form["padding"]
+	if padded {
+		padding, err := strconv.Atoi(r.FormValue("padding"))
+		if err != nil {
+			return errors.New("Enter padding between 0 and 63 whole grid squares.")
+		}
+		data.Padding = padding
+	}
 	for name, value := range map[string]*float64{
 		"width": &definition.Width, "height": &definition.Height,
 		"offsetX": &definition.OffsetX, "offsetY": &definition.OffsetY,
@@ -117,6 +137,11 @@ func parseMapForm(r *http.Request, definition *model.MapDefinition) error {
 			return errors.New("Enter valid grid dimensions and position.")
 		}
 		*value = parsed
+	}
+	if padded {
+		if err := definition.SetPadding(data.Padding); err != nil {
+			return err
+		}
 	}
 	return definition.Validate()
 }
@@ -158,6 +183,31 @@ func (h *EndpointHandler) mapImage(w http.ResponseWriter, r *http.Request) {
 	serveBoardImageFile(w, r, path)
 }
 
+// Changing the background must not strand a token outside the playable area.
+func boardFits(board *model.SavedBoard, target *model.MapDefinition) bool {
+	width, height := target.GridSize()
+	for _, unit := range board.Units {
+		if unit.Left >= width*model.CellPixels || unit.Top >= height*model.CellPixels {
+			return false
+		}
+	}
+	return board.ValidateBounds(target) == nil
+}
+
+// Snapshot slices share live drawing points; use only while holding boardMutex.
+func (ws *WebSocketHandler) snapshotBoardLocked() model.SavedBoard {
+	board := model.SavedBoard{Units: ws.state.Units(), Fog: ws.fogMarks}
+	for _, stroke := range ws.strokes {
+		// A saved stroke is complete even if its author is still drawing live.
+		stroke.Finished = true
+		board.Strokes = append(board.Strokes, stroke)
+	}
+	for _, ruler := range ws.rulers {
+		board.Rulers = append(board.Rulers, ruler)
+	}
+	return board
+}
+
 func (h *EndpointHandler) saveBoard(w http.ResponseWriter, r *http.Request) {
 	if !h.requireMapGM(w, r) {
 		return
@@ -169,14 +219,10 @@ func (h *EndpointHandler) saveBoard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Create or load a map before saving.", http.StatusConflict)
 		return
 	}
-	board := model.SavedBoard{Units: h.state.Units(), Fog: ws.fogMarks}
-	for _, stroke := range ws.strokes {
-		// A saved stroke is complete even if its author is still drawing live.
-		stroke.Finished = true
-		board.Strokes = append(board.Strokes, stroke)
-	}
-	for _, ruler := range ws.rulers {
-		board.Rulers = append(board.Rulers, ruler)
+	board := ws.snapshotBoardLocked()
+	if err := board.ValidateForMap(ws.currentMap); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
 	}
 	saved, err := h.mapLibrary.SaveMap(*ws.currentMap, board)
 	if err != nil {

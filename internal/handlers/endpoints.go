@@ -127,7 +127,11 @@ func (h *EndpointHandler) spawnMenu(w http.ResponseWriter, r *http.Request) {
 func (h *EndpointHandler) grid(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html")
 
-	cells := make([]int, 64*64)
+	ws := h.webSocketHandler
+	ws.boardMutex.Lock()
+	width, height := ws.currentMap.GridSize()
+	ws.boardMutex.Unlock()
+	cells := make([]int, width*height)
 	if err := h.gridTemplate.Execute(w, cells); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -171,7 +175,7 @@ func (h *EndpointHandler) newUnit(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("HX-Trigger", "unitSpawned")
 	w.Header().Set("Cache-Control", "no-store")
 
-	data := h.state.AddUnit(definition)
+	data := h.state.AddUnitOnMap(definition, ws.currentMap)
 	if err := h.unitTemplate.ExecuteTemplate(w, "unit", data); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

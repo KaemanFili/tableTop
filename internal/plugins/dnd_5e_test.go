@@ -49,6 +49,9 @@ func TestDND5ePluginMatchesCatalog(t *testing.T) {
 		if err != nil {
 			t.Fatalf("cannot load environment map %s: %v", key, err)
 		}
+		if m.OffsetX != 5 || m.OffsetY != 5 || float64(m.GridWidth) != m.Width+10 || float64(m.GridHeight) != m.Height+10 {
+			t.Fatalf("environment map %s is not centered with default padding", key)
+		}
 		if !m.ReadOnly || m.Artwork == nil || m.Board != nil || m.HasSavedBoard {
 			t.Fatalf("invalid default environment map: %s", key)
 		}

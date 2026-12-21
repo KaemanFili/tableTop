@@ -83,6 +83,8 @@ Preserve that order when adding dependencies:
   multi-touch cancels pending hover before the pinch handlers consume events.
 - `board/drag.js` defines drag state used by `realtime/boardSync.js`.
 - `board/boardGeometry.js` loads before tools that calculate board coordinates.
+- `realtime/boardSync.js` opens the board sockets after the map, drawing, and fog
+  listeners are ready to receive the initial grid dimensions and board contents.
 - `shared/notifications.js` and `dice/diceAnimation.js` load before `dice/dice.js`.
 
 Account pages load their own scripts from the Go page templates. All static

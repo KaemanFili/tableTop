@@ -7,9 +7,8 @@ was doing work the browser can handle through CSS.
 
 ## Loading the board and artwork
 
-The board previously loaded 4,096 individual grid cells through an additional
-HTMX request. It now renders the same 64-by-64 grid as one tiled SVG background.
-This removes thousands of DOM elements, their layout work, and the grid request.
+The board renders the entire grid as one tiled SVG background. Changing the
+number of rows and columns requires no additional DOM elements or grid request.
 
 Scripts now use `defer`, allowing downloads to overlap while preserving execution
 order. Static assets can be cached for an hour, with versioned URLs changed when

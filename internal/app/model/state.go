@@ -1,6 +1,7 @@
 package model
 
 import (
+	"math"
 	"strconv"
 	"sync"
 )
@@ -69,6 +70,10 @@ func (s *AppState) AddRandomUnit(imageID string) UnitData {
 }
 
 func (s *AppState) AddUnit(definition UnitDefinition) UnitData {
+	return s.AddUnitOnMap(definition, nil)
+}
+
+func (s *AppState) AddUnitOnMap(definition UnitDefinition, m *MapDefinition) UnitData {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	if definition.Size == "" {
@@ -89,6 +94,15 @@ func (s *AppState) AddUnit(definition UnitDefinition) UnitData {
 		UnitType: definition.UnitType,
 		Size:     definition.Size,
 		ImageFit: definition.ImageFit,
+	}
+	if m != nil && m.GridWidth > 0 && m.GridHeight > 0 {
+		size := unit.Size.Squares()
+		center := func(offset, span float64, cells int) int {
+			start := offset + (span-size)/2
+			return int(math.Round(max(0, min(start, float64(cells)-size)) * CellPixels))
+		}
+		unit.Left = center(m.OffsetX, m.Width, m.GridWidth)
+		unit.Top = center(m.OffsetY, m.Height, m.GridHeight)
 	}
 	s.units[id] = unit
 

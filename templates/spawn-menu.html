@@ -11,6 +11,9 @@
     <button
         type="button"
         id="spawn-menu-toggle"
+        class="utility-button"
+        aria-label="Spawn unit"
+        title="Spawn unit"
         hx-disabled-elt="this"
         aria-expanded="{{ .Open }}"
         aria-controls="spawn-menu"
@@ -18,7 +21,13 @@
         hx-target="#spawn-controls"
         hx-swap="outerHTML"
         {{ if not .Open }}autofocus{{ end }}
-    ><span class="save-label">Spawn unit</span><span class="saving-label">Loading…</span></button>
+    >
+        <svg class="save-label" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M4 10Q2 8 2 3q3 3 6 3a11 11 0 0 1 8 0q3 0 6-3 0 5-2 7v3a8 8 0 0 1-16 0z"/>
+            <path d="m8 11 2 1m6-1-2 1M9 17v-1h6v1"/>
+        </svg>
+        <span class="saving-label" role="status" aria-label="Loading units">…</span>
+    </button>
 
     <section id="spawn-menu" class="spawn-menu" aria-label="Unit library" {{ if not .Open }}hidden{{ end }}>
         {{ if .Open }}
