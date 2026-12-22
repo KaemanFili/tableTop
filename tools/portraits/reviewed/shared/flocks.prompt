@@ -1,0 +1,6 @@
+Use native built-in image_gen exactly once, no code or shell, no subagents. Return only path. SQUARE 5x5 bestiary atlas, exactly 25 edge-to-edge equally sized SQUARE images, 5 columns and 5 rows. No writing, borders, labels or frames. Professional fantasy oil paintings for game tokens, vivid light and strong contrast, all subjects centered. Each painting is a SWARM, show at least five creatures together in every tile, a closeup of the group with one distinct large foreground animal plus a cloud of many others behind it. Strict order left to right:
+Row one: swarm of brown rats in a sewer | flock of flying black bats | flock of ravens | swarm of spiders | swarm of stinging yellow wasps
+Row two: swarm of blue beetles | swarm of red centipedes | swarm of black scorpions | swarm of marching red ants | swarm of bees
+Row three: swarm of flying insects | swarm of houseflies | swarm of mosquitoes | swarm of locusts | swarm of scarab beetles
+Row four: swarm of snapping piranhas | swarm of coiled venomous snakes | swarm of crawling maggots | swarm of walking severed skeleton hands | swarm of magically flying books
+Row five: army of skeletons in armor | horde of shambling zombies | school of giant electric eels | swarm of tiny tooth fairies with wings and pliers | flock of vampire bats with visible fangs

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 2,
+  "id": "daggerheart",
+  "version": 3,
+  "name": "Daggerheart",
+  "description": "77 illustrated tokens, conditions and 11 encounter maps.",
+  "maps": "maps.json",
+  "units": "units.json",
+  "statuses": "statuses.json"
+}

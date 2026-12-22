@@ -1,0 +1,410 @@
+[
+  {
+    "value": "Hidden",
+    "color": "#0F766E"
+  },
+  {
+    "value": "Restrained",
+    "color": "#B45309"
+  },
+  {
+    "value": "Vulnerable",
+    "color": "#BE123C"
+  },
+  {
+    "value": "Ablaze",
+    "color": "#F63B0F"
+  },
+  {
+    "value": "Afflicted",
+    "color": "#0808EE"
+  },
+  {
+    "value": "Asleep",
+    "color": "#8774E5"
+  },
+  {
+    "value": "Attuned",
+    "color": "#F808C6"
+  },
+  {
+    "value": "Beguiled",
+    "color": "#F89EF8"
+  },
+  {
+    "value": "Branded",
+    "color": "#7608A8"
+  },
+  {
+    "value": "Broken",
+    "color": "#3A9E08"
+  },
+  {
+    "value": "Chained",
+    "color": "#B208F8"
+  },
+  {
+    "value": "Channeling",
+    "color": "#08C69E"
+  },
+  {
+    "value": "Charged",
+    "color": "#624E08"
+  },
+  {
+    "value": "Chilled",
+    "color": "#B2449E"
+  },
+  {
+    "value": "Cloaked",
+    "color": "#0894C6"
+  },
+  {
+    "value": "Collapsed",
+    "color": "#F86C9E"
+  },
+  {
+    "value": "Confused",
+    "color": "#3AF8B2"
+  },
+  {
+    "value": "Constricted",
+    "color": "#C6BCB2"
+  },
+  {
+    "value": "Consumed by Octarine Flame",
+    "color": "#1C62DA"
+  },
+  {
+    "value": "Contagious",
+    "color": "#803062"
+  },
+  {
+    "value": "Corroded (Difficulty)",
+    "color": "#6C1CF8"
+  },
+  {
+    "value": "Corroded (Damage Thresholds)",
+    "color": "#A89E08"
+  },
+  {
+    "value": "Covered in Spiders",
+    "color": "#EEF8C6"
+  },
+  {
+    "value": "Crystallizing",
+    "color": "#D0F808"
+  },
+  {
+    "value": "Cursed",
+    "color": "#DA6CF8"
+  },
+  {
+    "value": "Dazed",
+    "color": "#767608"
+  },
+  {
+    "value": "Deathlocked",
+    "color": "#A89EE4"
+  },
+  {
+    "value": "Deep Trance",
+    "color": "#F8D0F8"
+  },
+  {
+    "value": "Destroyed",
+    "color": "#EE0876"
+  },
+  {
+    "value": "Distracted",
+    "color": "#08F808"
+  },
+  {
+    "value": "Dizzied",
+    "color": "#086C08"
+  },
+  {
+    "value": "Drained",
+    "color": "#44449E"
+  },
+  {
+    "value": "Enchanted",
+    "color": "#129E80"
+  },
+  {
+    "value": "Enraptured",
+    "color": "#C66276"
+  },
+  {
+    "value": "Enthralled",
+    "color": "#8A301C"
+  },
+  {
+    "value": "Enthralled (GHST)",
+    "color": "#08C608"
+  },
+  {
+    "value": "Entranced",
+    "color": "#804EBC"
+  },
+  {
+    "value": "Enveloped",
+    "color": "#DA7630"
+  },
+  {
+    "value": "Envenomated",
+    "color": "#8A6C62"
+  },
+  {
+    "value": "Exhausted",
+    "color": "#E4948A"
+  },
+  {
+    "value": "Faded",
+    "color": "#BC76BC"
+  },
+  {
+    "value": "Frenzied",
+    "color": "#A8DA9E"
+  },
+  {
+    "value": "Glamoured",
+    "color": "#80B2BC"
+  },
+  {
+    "value": "Glowing",
+    "color": "#8076A8"
+  },
+  {
+    "value": "Grappled",
+    "color": "#F5CF57"
+  },
+  {
+    "value": "Guilty",
+    "color": "#F8D0B2"
+  },
+  {
+    "value": "Hexed",
+    "color": "#D0B258"
+  },
+  {
+    "value": "Honored Guest",
+    "color": "#A808BC"
+  },
+  {
+    "value": "Horrified",
+    "color": "#B2C6F8"
+  },
+  {
+    "value": "Hungover",
+    "color": "#589EF8"
+  },
+  {
+    "value": "Ignited",
+    "color": "#4E1CC6"
+  },
+  {
+    "value": "Imbued",
+    "color": "#08E4DA"
+  },
+  {
+    "value": "Infected (Disadvantage)",
+    "color": "#A80876"
+  },
+  {
+    "value": "Infected (Direct)",
+    "color": "#305858"
+  },
+  {
+    "value": "Invisible",
+    "color": "#53C6FF"
+  },
+  {
+    "value": "Marked",
+    "color": "#3080F8"
+  },
+  {
+    "value": "Marked for Death",
+    "color": "#BC4EDA"
+  },
+  {
+    "value": "Mesmerized",
+    "color": "#E408F8"
+  },
+  {
+    "value": "On Fire",
+    "color": "#FF940A"
+  },
+  {
+    "value": "Panicked",
+    "color": "#9E4E6C"
+  },
+  {
+    "value": "Paranoid",
+    "color": "#A88030"
+  },
+  {
+    "value": "Petrified",
+    "color": "#9D9085"
+  },
+  {
+    "value": "Petrified Curse",
+    "color": "#26DA76"
+  },
+  {
+    "value": "Pinned",
+    "color": "#62B258"
+  },
+  {
+    "value": "Poisoned (Direct)",
+    "color": "#98D206"
+  },
+  {
+    "value": "Poisoned (Stress Roll)",
+    "color": "#B2F894"
+  },
+  {
+    "value": "Prioritized",
+    "color": "#8A4EF8"
+  },
+  {
+    "value": "Protected",
+    "color": "#6C4E58"
+  },
+  {
+    "value": "Rattled (Disadvantage)",
+    "color": "#94BC8A"
+  },
+  {
+    "value": "Rattled (Double Damage)",
+    "color": "#DA94C6"
+  },
+  {
+    "value": "Ravenous",
+    "color": "#F8F876"
+  },
+  {
+    "value": "Rooted",
+    "color": "#088A44"
+  },
+  {
+    "value": "Roped",
+    "color": "#F8B2C6"
+  },
+  {
+    "value": "Scared",
+    "color": "#0876B2"
+  },
+  {
+    "value": "Shaken",
+    "color": "#76944E"
+  },
+  {
+    "value": "Shaky",
+    "color": "#DA4EA8"
+  },
+  {
+    "value": "Shrouded",
+    "color": "#628A94"
+  },
+  {
+    "value": "Sickened",
+    "color": "#D008B2"
+  },
+  {
+    "value": "Silenced",
+    "color": "#764E8A"
+  },
+  {
+    "value": "Sleepy",
+    "color": "#F86C62"
+  },
+  {
+    "value": "Slowed",
+    "color": "#08588A"
+  },
+  {
+    "value": "Slowed (GHST)",
+    "color": "#8A08DA"
+  },
+  {
+    "value": "Specter",
+    "color": "#0844C6"
+  },
+  {
+    "value": "Spectral",
+    "color": "#08B2DA"
+  },
+  {
+    "value": "Stiff",
+    "color": "#F862D0"
+  },
+  {
+    "value": "Stunned",
+    "color": "#3A3AF8"
+  },
+  {
+    "value": "Swallowed",
+    "color": "#8A5808"
+  },
+  {
+    "value": "Taunted",
+    "color": "#F8B280"
+  },
+  {
+    "value": "Terrified",
+    "color": "#E4EEF8"
+  },
+  {
+    "value": "Trapped",
+    "color": "#D0DA12"
+  },
+  {
+    "value": "Unconscious",
+    "color": "#526784"
+  },
+  {
+    "value": "Unstoppable",
+    "color": "#76F86C"
+  },
+  {
+    "value": "Unstuck",
+    "color": "#8A94BC"
+  },
+  {
+    "value": "Untethered",
+    "color": "#8AD0D0"
+  },
+  {
+    "value": "Vampire’s Curse",
+    "color": "#4E6C3A"
+  },
+  {
+    "value": "Wanted",
+    "color": "#94F8D0"
+  },
+  {
+    "value": "Weredrake Curse",
+    "color": "#9E62BC"
+  },
+  {
+    "value": "Wolf’s Curse",
+    "color": "#DA3A4E"
+  },
+  {
+    "value": "Frostbitten",
+    "color": "#95EBFF"
+  },
+  {
+    "value": "Midnight Vine",
+    "color": "#B280F8"
+  },
+  {
+    "value": "Nauseated",
+    "color": "#5862B2"
+  },
+  {
+    "value": "Too Cute",
+    "color": "#8A3094"
+  }
+]

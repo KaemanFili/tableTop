@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 2,
+  "id": "dnd-5e",
+  "version": 2,
+  "name": "D&D 5e Monsters",
+  "description": "3,617 illustrated tokens, conditions and 11 encounter maps.",
+  "maps": "maps.json",
+  "units": "units.json",
+  "statuses": "statuses.json"
+}

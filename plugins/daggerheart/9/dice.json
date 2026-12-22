@@ -1,0 +1,21 @@
+{
+  "presets": [
+    {
+      "id": "duality",
+      "name": "Duality Roll",
+      "resolution": "compare",
+      "allowModifier": true,
+      "dice": [
+        { "name": "Hope", "color": "#EAB308", "sides": 12 },
+        { "name": "Fear", "color": "#9333EA", "sides": 12 }
+      ],
+      "outcomes": {
+        "firstHigher": "With Hope",
+        "secondHigher": "With Fear",
+        "equal": "Critical Success (with Hope)"
+      },
+      "advantage": { "type": "addDie", "sides": 6 },
+      "disadvantage": { "type": "subtractDie", "sides": 6 }
+    }
+  ]
+}

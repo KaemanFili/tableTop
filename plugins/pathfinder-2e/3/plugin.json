@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 2,
+  "id": "pathfinder-2e",
+  "version": 3,
+  "name": "Pathfinder 2e Remaster",
+  "description": "507 illustrated tokens, conditions and 11 encounter maps.",
+  "maps": "maps.json",
+  "units": "units.json",
+  "statuses": "statuses.json"
+}

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ type Manifest struct {
 	Maps          string `json:"maps"`
 	Statuses      string `json:"statuses"`
 	Units         string `json:"units"`
+	Dice          string `json:"dice,omitempty"`
 }
 type Pack struct {
 	Manifest
@@ -65,6 +67,10 @@ func Directories(assetRoot string) []string {
 var slug = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
 func Discover(dirs []string, bounds Bounds) []Pack {
+	return discover(dirs, bounds, false)
+}
+
+func discover(dirs []string, bounds Bounds, pinnedBuiltinV1 bool) []Pack {
 	candidates := []Pack{}
 	builtinOnDisk := false
 	for _, dir := range dirs {
@@ -72,10 +78,13 @@ func Discover(dirs []string, bounds Bounds) []Pack {
 		candidates = append(candidates, packs...)
 		builtinOnDisk = builtinOnDisk || hasBuiltin
 	}
-	if !builtinOnDisk {
-		candidates = append(candidates, discoverBundled(bounds)...)
-	}
 	result := loadUniquePacks(candidates)
+	// The embedded pack is a fallback, not an extra installed edition. Keep
+	// it resolvable for old bindings even when a newer built-in is installed.
+	hasBuiltin := slices.ContainsFunc(result, func(p Pack) bool { return p.ID == "builtin" })
+	if !builtinOnDisk && (pinnedBuiltinV1 || !hasBuiltin) {
+		result = append(result, loadUniquePacks(discoverBundled(bounds))...)
+	}
 	sort.Slice(result, func(i, j int) bool { return packLess(result[i], result[j]) })
 	return result
 }
@@ -213,7 +222,8 @@ func packLess(a, b Pack) bool {
 }
 func (p Pack) Selection() string { return p.ID + "/" + strconv.Itoa(p.Version) }
 func Resolve(dirs []string, bounds Bounds, binding model.PluginBinding) (*Pack, error) {
-	for _, p := range Discover(dirs, bounds) {
+	pinnedBuiltinV1 := binding.PluginID == "builtin" && binding.Version == 1
+	for _, p := range discover(dirs, bounds, pinnedBuiltinV1) {
 		if p.ID != binding.PluginID || p.Version != binding.Version {
 			continue
 		}
@@ -236,7 +246,11 @@ func openPack(files fs.FS, root string, bounds Bounds) (Pack, error) {
 	if p.SchemaVersion != 2 || !slug.MatchString(p.ID) || len(p.ID) > 80 || p.Version < 1 || strings.TrimSpace(p.Name) == "" || len(p.Name) > 320 || len(p.Description) > 4096 {
 		return p, errors.New("invalid plugin metadata")
 	}
-	for _, path := range []string{p.Manifest.Maps, p.Manifest.Statuses, p.Manifest.Units} {
+	paths := []string{p.Manifest.Maps, p.Manifest.Statuses, p.Manifest.Units}
+	if p.Manifest.Dice != "" {
+		paths = append(paths, p.Manifest.Dice)
+	}
+	for _, path := range paths {
 		if !fs.ValidPath(path) || path == "." {
 			return p, errors.New("invalid content path")
 		}

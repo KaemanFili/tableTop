@@ -1,0 +1,16 @@
+[
+  {
+    "key": "knight",
+    "name": "Knight",
+    "unitType": "pc",
+    "size": "medium",
+    "image": "images/ce1d801d152db837c0fc85ec.jpg"
+  },
+  {
+    "key": "goblin",
+    "name": "Goblin",
+    "unitType": "npc",
+    "size": "small",
+    "image": "images/f59ddf918f384a1b7e1d1011.jpg"
+  }
+]

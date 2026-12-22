@@ -344,7 +344,9 @@ body.map-panning * {
   box-sizing: border-box;
   width: max-content;
   max-width: calc(100vw - 16px);
-  overflow-x: auto;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
   padding: 8px;
   border: 1px solid var(--ui-border);
   border-radius: 8px;
@@ -1137,7 +1139,7 @@ body.map-panning * {
 }
 
 #dice-menu input[type="checkbox"] { accent-color: var(--ui-accent); }
-.dice-group :is(input, select):focus-visible {
+#dice-inputs :is(input, select):focus-visible {
   outline: 2px solid var(--ui-accent);
   outline-offset: 2px;
 }
@@ -1155,12 +1157,20 @@ body.map-panning * {
   margin-bottom: 8px;
 }
 
-.dice-group label, .dice-field { min-width: 0; }
+.dice-group:where(:has(.dice-options)) {
+  grid-template-columns: 1fr minmax(124px, 2fr) 1.4fr auto;
+}
+.dice-options {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#dice-inputs .dice-options select[hidden] { display: none; }
+#dice-inputs label, .dice-field { min-width: 0; }
 .dice-stepper { display: grid; grid-template-columns: minmax(0, 1fr); }
 .dice-stepper [data-dice-step] { display: none; }
 
-.dice-group input,
-.dice-group select {
+#dice-inputs :is(input[type="number"], select) {
   display: block;
   width: 100%;
   box-sizing: border-box;
@@ -1187,12 +1197,32 @@ body.map-panning * {
 
 #dice-error { color: #fecaca; }
 
+.dice-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 4px 0 8px;
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.dice-die {
+  padding: 2px 6px;
+  border-left: 5px solid var(--ui-muted);
+  border-radius: 4px;
+  background: var(--ui-field);
+}
+.dice-outcome { font-weight: bold; }
+
 .dice-group-result {
   font-size: 14px;
   font-weight: normal;
   margin-bottom: 6px;
   overflow-wrap: anywhere;
 }
+
+#dice-result, .dice-notification { overflow-wrap: anywhere; }
 
 #dice-result {
   display: block;
@@ -1260,6 +1290,7 @@ body.map-panning * {
 
 .dice-notification > strong {
   display: block;
+  padding-right: 24px;
   margin-bottom: 6px;
   color: var(--ui-text);
 }
@@ -1557,7 +1588,7 @@ body[data-tool="fog-eraser"] #grid-container {
   .dice-stepper { grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 6px; }
   #dice-menu .dice-stepper [data-dice-step] { display: block; padding: 0; min-height: 44px; }
   .dice-stepper input { text-align: center; min-width: 0; }
-  .dice-group :is(input, select) { min-height: 44px; }
+  #dice-inputs :is(input[type="number"], select) { min-height: 44px; font-size: 16px; }
   #ui-overlay button,
   #board-controls button,
   #dice-menu button,
@@ -1582,8 +1613,6 @@ body[data-tool="fog-eraser"] #grid-container {
   .spawn-menu input:not([type="hidden"]),
   .spawn-menu select,
   #create-unit-form input[type="file"],
-  .dice-group input,
-  .dice-group select,
   .lobby-page input,
   .lobby-page select { font-size: 16px; }
   .token-statuses { grid-template-columns: repeat(6, 44px); }

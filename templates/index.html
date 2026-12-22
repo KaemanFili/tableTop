@@ -7,7 +7,7 @@
         <link rel="icon" href="/static/favicon.ico?v=1" sizes="16x16 32x32 48x48" type="image/x-icon">
         <link rel="icon" href="/static/favicon-64.png?v=1" sizes="64x64" type="image/png">
         <script defer src="/static/vendor/htmx-2.0.11.min.js"></script>
-        <link rel="stylesheet" href="/static/style.css?v=82">
+        <link rel="stylesheet" href="/static/style.css?v=86">
     </head>
     <body data-gm="{{ .IsGM }}" data-session-prefix="{{ boardPrefix }}">
         <div
@@ -56,6 +56,9 @@
                     <label class="dice-visibility"><input type="checkbox" id="share-dice-rolls" checked aria-describedby="dice-visibility-hint"> Share my rolls with everyone</label>
                     <p id="dice-visibility-hint" class="dice-help">Everyone sees your results and animations.</p>
                     {{ end }}
+                    {{ if .DicePresets }}
+                    <script type="application/json" id="dice-presets">{{ .DicePresets }}</script>
+                    {{ end }}
                     <div id="dice-groups"></div>
                     <div class="dice-actions">
                         <button type="button" id="add-dice-group">Add dice</button>
@@ -87,6 +90,12 @@
                         <button type="button" data-dice-step="1" aria-label="Increase dice modifier">+</button>
                     </div></div>
                     <button type="button" data-remove-dice aria-label="Remove dice group" title="Remove dice group">×</button>
+                    {{ if .DicePresets }}
+                    <div class="dice-options" hidden>
+                        <div class="dice-breakdown"></div>
+                        <select name="mode" aria-label="Dice mode"></select>
+                    </div>
+                    {{ end }}
                 </div>
             </template>
             <output id="dice-result" aria-live="polite" aria-atomic="true">No rolls yet.</output>
@@ -183,7 +192,7 @@
         <script defer src="/static/js/realtime/connection.js?v=2"></script>
         <script defer src="/static/js/board/pan.js?v=2"></script>
         <script defer src="/static/js/shared/menuUI.js?v=9"></script>
-        <script defer src="/static/js/board/tokenMenu.js?v=16"></script>
+        <script defer src="/static/js/board/tokenMenu.js?v=18"></script>
         <script defer src="/static/js/board/boardInput.js?v=2"></script>
         <script defer src="/static/js/shared/touchHover.js?v=1"></script>
         <script defer src="/static/js/board/drag.js?v=18"></script>
@@ -198,8 +207,8 @@
         <script defer src="/static/js/board/brushCursor.js?v=7"></script>
         <script defer src="/static/js/board/ui.js?v=20"></script>
         <script defer src="/static/js/shared/notifications.js?v=1"></script>
-        <script defer src="/static/js/dice/diceAnimation.js?v=2"></script>
-        <script defer src="/static/js/dice/dice.js?v=15"></script>
+        <script defer src="/static/js/dice/diceAnimation.js?v=4"></script>
+        <script defer src="/static/js/dice/dice.js?v=17"></script>
         <script defer src="/static/js/library/mapEditor.js?v=5"></script>
         <script defer src="/static/js/library/imageFit.js?v=3"></script>
         <script defer src="/static/js/library/librarySearch.js?v=5"></script>

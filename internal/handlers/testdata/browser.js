@@ -177,6 +177,25 @@ async function testMenuDismissalAndFocus(browser) {
     const escape = () => d.dispatchEvent(new w.KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
     escape();
     assert(statuses.hidden && !menu.hidden, 'Escape did not close the status picker first');
+    // Simulate a circle grid taller than the available space.
+    statuses.style.maxHeight = '64px';
+    const toggle = d.getElementById('toggle-token-statuses');
+    toggle.click();
+    const buttons = statuses.querySelectorAll('button');
+    const key = key => d.activeElement.dispatchEvent(new w.KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
+    key('ArrowDown');
+    key('ArrowRight');
+    assert(d.activeElement === buttons[1] && !d.getElementById('token-status-tooltip').hidden, 'Status circle navigation failed');
+    assert(buttons[5].offsetTop === buttons[0].offsetTop && buttons[6].offsetTop > buttons[0].offsetTop, 'Expected six status circles per row');
+    key('End');
+    await until(() => statuses.scrollTop > 0 && d.activeElement === buttons[buttons.length - 1], 'Last status did not scroll into view');
+    toggle.click();
+    toggle.click();
+    assert(statuses.scrollTop === 0, 'Status picker did not reset on reopen');
+    // Deliver the reset scroll before opening unrelated panels that dismiss on scroll.
+    await new Promise(resolve => w.requestAnimationFrame(() => w.requestAnimationFrame(resolve)));
+    escape();
+    statuses.style.removeProperty('max-height');
     escape();
     assert(menu.hidden, 'Second Escape did not close the token menu');
     for (const [buttonID, panelID, inputID] of [
@@ -392,6 +411,87 @@ async function testDiceWithoutWebGL() {
         assert(d.getElementById('dice-status').textContent.includes('unavailable') || w.matchMedia('(prefers-reduced-motion: reduce)').matches, 'Unavailable animations were not explained');
         assert(!d.querySelector('#dice-layer canvas'), 'Fallback unexpectedly created a 3D canvas');
         assert(!w.performance.getEntriesByType('resource').some(entry => entry.name.includes('/vendor/dice-box-')), 'Fallback unnecessarily loaded animation assets');
+    } finally {
+        frame.remove();
+    }
+}
+
+async function testDualityRolls(browser) {
+    assert(!browser.d.querySelector('#dice-groups option[value="duality"]'), 'Unexpected plugin die on a standard board');
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'width:390px;height:780px';
+    frame.src = '/duality/?gm=true';
+    document.body.append(frame);
+    try {
+        await until(() => frame.contentDocument?.readyState === 'complete' && frame.contentDocument.getElementById('roll-dice'), 'Duality page did not load');
+        const w = frame.contentWindow;
+        const d = frame.contentDocument;
+        const byId = id => d.getElementById(id);
+        await until(() => w.eval('newUnitUpdateSocket.readyState === WebSocket.OPEN'), 'Duality socket unavailable');
+        const events = [];
+        d.addEventListener('diceRolled', e => events.push(e.detail));
+        byId('roll-dice').click();
+        const first = byId('dice-groups').firstElementChild;
+        const select = first.querySelector('[name="sides"]');
+        const mode = first.querySelector('[name="mode"]');
+        const choose = (input, value) => {
+            input.value = value;
+            input.dispatchEvent(new w.Event('change', {bubbles: true}));
+        };
+        assert(!byId('dice-preset') && select.value === '20' && first.querySelector('.dice-options').hidden, 'Expected the standard editor');
+        assert(select.querySelector('option[value="duality"]')?.textContent === 'Duality Dice', 'Missing custom die');
+        choose(select, 'duality');
+        assert(!first.querySelector('.dice-options').hidden && mode.value === 'normal' && mode.options.length === 3, 'Missing per-row mode');
+        assert(first.querySelectorAll('.dice-die').length === 2 && !byId('add-dice-group').hidden, 'Expected a pair with Add dice still available');
+        const roll = async () => {
+            byId('roll-all-dice').click();
+            await until(() => byId('dice-menu').getAttribute('aria-busy') === 'false', 'Preset roll did not finish');
+            assert(byId('dice-error').hidden, `Roll failed: ${byId('dice-error').textContent}`);
+        };
+        first.querySelector('[name="modifier"]').value = '-2';
+        mode.value = 'disadvantage';
+        byId('add-dice-group').click();
+        const second = byId('dice-groups').lastElementChild;
+        const extra = second.querySelector('[name="sides"]');
+        assert(extra.value === '20' && second.querySelector('.dice-options').hidden, 'New row copied the first row’s die');
+        choose(extra, '6');
+        first.querySelector('[name="quantity"]').value = '34';
+        byId('roll-all-dice').click();
+        assert(!byId('dice-error').hidden && byId('dice-error').textContent.includes('100'), 'Expanded dice limit ignored');
+        first.querySelector('[name="quantity"]').value = '1';
+        await roll();
+        await until(() => events.length === 1, 'Missing shared mixed result');
+        const [pair, bonus] = events[0].groups;
+        assert(pair.preset === 'duality' && bonus.sides === 6 && bonus.values.length === 1, 'Mixed group identities lost');
+        const [hope, fear, penalty] = pair.sets[0].dice.map(die => die.value);
+        const outcome = hope === fear ? 'Critical Success (with Hope)' : hope > fear ? 'With Hope' : 'With Fear';
+        assert(pair.subtotal === hope + fear - penalty - 2 && events[0].total === pair.subtotal + bonus.values[0], 'Wrong mixed total');
+        for (const node of [byId('dice-result'), d.querySelector('.dice-notification')]) {
+            const dice = node.querySelectorAll('.dice-die');
+            assert(dice[0].textContent === `Hope d12: ${hope}` && dice[1].textContent === `Fear d12: ${fear}` &&
+                dice[2].textContent === `Disadvantage d6: −${penalty}`, `Wrong Duality breakdown: ${node.textContent}`);
+            assert(dice[0].style.borderLeftColor && dice[0].style.borderLeftColor !== dice[1].style.borderLeftColor, 'Dice not color-coded');
+            assert(node.querySelector('.dice-outcome').textContent === outcome && node.textContent.includes(`Total: ${events[0].total}`), 'Wrong Duality outcome');
+            assert(node.textContent.includes('Duality Dice') && node.textContent.includes(`1d6: [${bonus.values[0]}]`), 'Missing mixed roll details');
+        }
+        assert(byId('dice-menu').scrollWidth <= byId('dice-menu').clientWidth, 'Duality panel overflows on narrow screens');
+        byId('share-dice-rolls').checked = false;
+        mode.value = 'advantage';
+        first.querySelector('[name="quantity"]').value = '2';
+        choose(extra, 'duality');
+        assert(mode.value === 'advantage' && second.querySelector('[name="mode"]').value === 'normal', 'Modes not independent');
+        await roll();
+        assert(byId('dice-result').textContent.includes('privately') && byId('dice-result').textContent.includes('Advantage d6:'), 'Missing private advantage result');
+        assert(byId('dice-result').querySelectorAll('.dice-outcome').length === 3, 'Missing individual pair outcomes');
+        byId('share-dice-rolls').checked = true;
+        choose(select, '20');
+        assert(first.querySelector('.dice-options').hidden && mode.disabled, 'Stale mode on standard die');
+        const groups = [{qty: 1, sides: 20, modifier: 2}];
+        configureDice(d, groups);
+        await roll();
+        await until(() => events.length >= 2, 'Missing public roll after private preset');
+        assert(events.length === 2 && !events[1].groups[0].preset && !events[1].private, 'Private preset broadcast or stale mode');
+        assertDiceResults(d, groups);
     } finally {
         frame.remove();
     }
@@ -1375,6 +1475,7 @@ const scenarios = [
     ['dice roller', testDiceRoller],
     ['dice without WebGL', testDiceWithoutWebGL],
     ['private GM rolls', testPrivateGMRolls],
+    ['Daggerheart Duality rolls', testDualityRolls],
     ['notification lifecycle', testNotificationLifecycle],
     ['unit and map library search', testLibrarySearch],
     ['mobile menus and drawing bounds', testMobileMenus],

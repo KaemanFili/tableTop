@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 2,
+  "id": "builtin",
+  "version": 3,
+  "name": "Built-in",
+  "description": "2 painted tokens and conditions.",
+  "maps": "maps.json",
+  "statuses": "statuses.json",
+  "units": "units.json"
+}

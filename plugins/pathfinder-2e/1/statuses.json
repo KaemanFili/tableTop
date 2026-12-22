@@ -1,0 +1,174 @@
+[
+  {
+    "value": "Blinded",
+    "color": "#64748B"
+  },
+  {
+    "value": "Broken",
+    "color": "#92400E"
+  },
+  {
+    "value": "Clumsy",
+    "color": "#D97706"
+  },
+  {
+    "value": "Concealed",
+    "color": "#475569"
+  },
+  {
+    "value": "Confused",
+    "color": "#A855F7"
+  },
+  {
+    "value": "Controlled",
+    "color": "#7E22CE"
+  },
+  {
+    "value": "Cursebound",
+    "color": "#86198F"
+  },
+  {
+    "value": "Dazzled",
+    "color": "#EAB308"
+  },
+  {
+    "value": "Deafened",
+    "color": "#5F9EA0"
+  },
+  {
+    "value": "Doomed",
+    "color": "#581C87"
+  },
+  {
+    "value": "Drained",
+    "color": "#9F1239"
+  },
+  {
+    "value": "Dying",
+    "color": "#B91C1C"
+  },
+  {
+    "value": "Encumbered",
+    "color": "#854D0E"
+  },
+  {
+    "value": "Enfeebled",
+    "color": "#C2410C"
+  },
+  {
+    "value": "Fascinated",
+    "color": "#DB2777"
+  },
+  {
+    "value": "Fatigued",
+    "color": "#A16207"
+  },
+  {
+    "value": "Fleeing",
+    "color": "#6D28D9"
+  },
+  {
+    "value": "Friendly",
+    "color": "#16A34A"
+  },
+  {
+    "value": "Frightened",
+    "color": "#9333EA"
+  },
+  {
+    "value": "Grabbed",
+    "color": "#F59E0B"
+  },
+  {
+    "value": "Helpful",
+    "color": "#059669"
+  },
+  {
+    "value": "Hidden",
+    "color": "#334155"
+  },
+  {
+    "value": "Hostile",
+    "color": "#DC2626"
+  },
+  {
+    "value": "Immobilized",
+    "color": "#D97706"
+  },
+  {
+    "value": "Indifferent",
+    "color": "#78716C"
+  },
+  {
+    "value": "Invisible",
+    "color": "#0891B2"
+  },
+  {
+    "value": "Observed",
+    "color": "#0284C7"
+  },
+  {
+    "value": "Off-Guard",
+    "color": "#EA580C"
+  },
+  {
+    "value": "Paralyzed",
+    "color": "#4338CA"
+  },
+  {
+    "value": "Persistent Damage",
+    "color": "#E11D48"
+  },
+  {
+    "value": "Petrified",
+    "color": "#57534E"
+  },
+  {
+    "value": "Prone",
+    "color": "#B45309"
+  },
+  {
+    "value": "Quickened",
+    "color": "#0D9488"
+  },
+  {
+    "value": "Restrained",
+    "color": "#9A3412"
+  },
+  {
+    "value": "Sickened",
+    "color": "#65A30D"
+  },
+  {
+    "value": "Slowed",
+    "color": "#2563EB"
+  },
+  {
+    "value": "Stunned",
+    "color": "#CA8A04"
+  },
+  {
+    "value": "Stupefied",
+    "color": "#C026D3"
+  },
+  {
+    "value": "Unconscious",
+    "color": "#1E293B"
+  },
+  {
+    "value": "Undetected",
+    "color": "#1E40AF"
+  },
+  {
+    "value": "Unfriendly",
+    "color": "#BE123C"
+  },
+  {
+    "value": "Unnoticed",
+    "color": "#155E75"
+  },
+  {
+    "value": "Wounded",
+    "color": "#F43F5E"
+  }
+]

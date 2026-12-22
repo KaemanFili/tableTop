@@ -1,0 +1,66 @@
+[
+  {
+    "value": "Hidden",
+    "color": "#0F766E"
+  },
+  {
+    "value": "Restrained",
+    "color": "#B45309"
+  },
+  {
+    "value": "Vulnerable",
+    "color": "#BE123C"
+  },
+  {
+    "value": "Poisoned",
+    "color": "#86B817"
+  },
+  {
+    "value": "Cursed",
+    "color": "#DA6CF8"
+  },
+  {
+    "value": "Ignited",
+    "color": "#4E1CC6"
+  },
+  {
+    "value": "Exiled",
+    "color": "#657593"
+  },
+  {
+    "value": "Protected",
+    "color": "#6C4E58"
+  },
+  {
+    "value": "Entranced",
+    "color": "#804EBC"
+  },
+  {
+    "value": "Enveloped",
+    "color": "#DA7630"
+  },
+  {
+    "value": "Dazed",
+    "color": "#767608"
+  },
+  {
+    "value": "Rooted",
+    "color": "#088A44"
+  },
+  {
+    "value": "Marked",
+    "color": "#3080F8"
+  },
+  {
+    "value": "Chilled",
+    "color": "#B2449E"
+  },
+  {
+    "value": "Trapped",
+    "color": "#D0DA12"
+  },
+  {
+    "value": "Guilty",
+    "color": "#F8D0B2"
+  }
+]

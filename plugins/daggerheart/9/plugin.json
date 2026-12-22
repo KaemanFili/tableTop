@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 2,
+  "id": "daggerheart",
+  "version": 9,
+  "name": "Daggerheart",
+  "description": "Reviewed portraits: 77 of 77 tokens matched.",
+  "maps": "maps.json",
+  "units": "units.json",
+  "statuses": "statuses.json",
+  "dice": "dice.json"
+}

@@ -44,7 +44,7 @@
         const unit = document.getElementById(menu.dataset.unitId);
         if (!unit) return;
         statuses.hidden = false;
-        statuses.scrollLeft = 0;
+        statuses.scrollTo(0, 0);
         statusToggle.setAttribute('aria-expanded', 'true');
         positionStatuses(unit);
         statusToggle.focus({preventScroll: true});

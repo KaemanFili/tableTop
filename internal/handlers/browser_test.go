@@ -32,11 +32,19 @@ func TestBrowserSync(t *testing.T) {
 	}
 	state := model.NewState()
 	library := newTestLibrary(t)
+	var duality plugins.Pack
+	var builtin bool
 	for _, pack := range plugins.Discover(plugins.Directories(testAssetRoot(t)), plugins.Bounds{Metadata: 1 << 20, Content: 16 << 20}) {
-		if pack.ID == "builtin" {
+		if pack.ID == "builtin" && !builtin {
 			library.SetDefaults(pack)
-			break
+			builtin = true
 		}
+		if pack.Selection() == "daggerheart/9" {
+			duality = pack
+		}
+	}
+	if duality.ID == "" {
+		t.Fatal("missing bundled Daggerheart dice pack")
 	}
 	knight, _ := library.UnitByID("knight")
 	state.AddUnit(knight)
@@ -57,6 +65,12 @@ func TestBrowserSync(t *testing.T) {
 	mux := http.NewServeMux()
 	handler.RegisterRoutes(mux)
 	ws.RegisterRoutes(mux)
+	// A separate session exercises the optional preset UI without changing the Custom-only board.
+	presetMux := http.NewServeMux()
+	presetSockets := NewWebSocketHandler(state)
+	NewTableEndpointHandler(state, presetSockets, library, maps, testAssetRoot(t), "/duality", nil, duality.DicePresets()).RegisterRoutes(presetMux)
+	presetSockets.RegisterRoutes(presetMux)
+	mux.Handle("/duality/", http.StripPrefix("/duality", presetMux))
 	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir(filepath.Join(testAssetRoot(t), "static")))))
 	results := make(chan string, 1)
 	mux.HandleFunc("/browser/result", func(w http.ResponseWriter, r *http.Request) {
@@ -91,11 +105,11 @@ func TestBrowserSync(t *testing.T) {
 		}
 	})
 	mux.HandleFunc("/browser/test.js", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/javascript")
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Write([]byte(browserTests))
 	})
 	mux.HandleFunc("/browser", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write([]byte(`<iframe id="app" src="/?gm=true" style="width:1200px;height:800px"></iframe><script src="/browser/test.js"></script>`))
 	})
 	// Hold a response after it captures state, allowing deterministic response ordering.

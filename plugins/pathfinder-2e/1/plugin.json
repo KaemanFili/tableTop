@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 2,
+  "id": "pathfinder-2e",
+  "version": 1,
+  "name": "Pathfinder 2e Remaster",
+  "description": "Player Core classes, Monster Core creatures, conditions and encounter maps.",
+  "maps": "maps.json",
+  "units": "units.json",
+  "statuses": "statuses.json"
+}

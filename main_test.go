@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -103,6 +104,39 @@ func TestStartupMode(t *testing.T) {
 				t.Fatal("explicit -dev no longer supports Compose")
 			}
 		})
+	}
+}
+
+func TestAuthenticatedStartupValidatesPluginsBeforeRequests(t *testing.T) {
+	clearAuthenticationEnvironment(t)
+	t.Setenv("AUTH_CLIENT_ID", "client")
+	t.Setenv("AUTH_CLIENT_SECRET", "fixture-secret")
+	t.Setenv("AUTH_REDIRECT_URL", "https://board.example/auth/discord/callback")
+	t.Setenv("TABLETOP_ADMIN_USER_IDS", "123")
+	t.Setenv("TABLETOP_PLUGIN_DIRS", "extra")
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll("extra/forest/1", 0755); err != nil {
+		t.Fatal(err)
+	}
+	const manifest = `{"schemaVersion":2,"id":"forest","version":1,"name":"Forest","maps":"maps.json","units":"units.json","statuses":"statuses.json"}`
+	if err := os.WriteFile("extra/forest/1/plugin.json", []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	authentication, err := configureAuthentication(false, "data", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output strings.Builder
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&output)
+	policy := func(*http.Request) bool { return false }
+	if err := registerAuthenticatedRoutes(http.NewServeMux(), authentication, nil, nil, policy); err != nil {
+		t.Fatal(err)
+	}
+	// The manifest is valid, but the content files are missing. Only full
+	// discovery will reject it, and the bundled fallback must still load.
+	if !strings.Contains(output.String(), "Invalid plugin forest/1:") || !strings.Contains(output.String(), "Plugin validation complete: 1 available") {
+		t.Fatalf("expected validation before the first request: %s", output.String())
 	}
 }
 

@@ -27,7 +27,7 @@
       <p>You will be the GM.</p>
       <form action="/sessions" method="post">
         <label>Session name<input name="name" maxlength="80" placeholder="e.g. The northern expedition" required></label>
-        <label>Plugin<select name="plugin" required>{{range .Plugins}}<option value="{{.Selection}}" {{if eq .ID "builtin"}}selected{{end}}>{{.Name}} v{{.Version}} — {{.Description}}</option>{{end}}</select></label>
+        <label>Plugin<select name="plugin" required>{{range .Plugins}}<option value="{{.Selection}}"{{if eq .ID "builtin"}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
         <button class="primary-button">Create session</button>
       </form>
     </section>

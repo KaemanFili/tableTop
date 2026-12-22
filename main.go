@@ -122,6 +122,10 @@ func registerAuthenticatedRoutes(mux *http.ServeMux, authentication *auth.Manage
 	if err != nil {
 		return fmt.Errorf("load tabletop sessions: %w", err)
 	}
+	log.Print("Validating installed plugins before serving requests")
+	started := time.Now()
+	count := sessions.WarmPlugins()
+	log.Printf("Plugin validation complete: %d available in %s", count, time.Since(started).Round(time.Millisecond))
 	sessions.RegisterRoutes(mux)
 	authentication.RegisterRoutes(mux)
 	return nil

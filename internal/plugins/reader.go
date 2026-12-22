@@ -14,6 +14,7 @@ import (
 	"tableTop/main/internal/app/model"
 	"tableTop/main/internal/app/persistence"
 	"tableTop/main/internal/artwork"
+	"tableTop/main/internal/dice"
 )
 
 type mapEntry struct {
@@ -38,6 +39,7 @@ type reader struct {
 	byKey       map[string]model.UnitDefinition
 	images      map[string]asset
 	statuses    []model.UnitStatusOption
+	dicePresets []dice.Preset
 	statusNames map[model.UnitStatus]bool
 	files       map[string]int64
 	stamps      map[string]string
@@ -54,6 +56,11 @@ func (p Pack) Binding() model.PluginBinding {
 }
 func (p *Pack) load() error {
 	p.reader = newReader(p.Manifest, p.bounds)
+	if p.Manifest.Dice != "" {
+		if err := p.readDice(); err != nil {
+			return fmt.Errorf("plugin dice %q: %w", p.Manifest.Dice, err)
+		}
+	}
 	if err := p.readStatuses(); err != nil {
 		return err
 	}
@@ -381,7 +388,7 @@ func (p Pack) Image(ref model.ArtworkReference) ([]byte, error) {
 func (p Pack) ValidateMetadata() error {
 	p.reader.mu.Lock()
 	defer p.reader.mu.Unlock()
-	for _, path := range []string{"plugin.json", p.Manifest.Maps, p.Manifest.Units, p.Manifest.Statuses} {
+	for _, path := range []string{"plugin.json", p.Manifest.Maps, p.Manifest.Units, p.Manifest.Statuses, p.Manifest.Dice} {
 		if expected, exists := p.reader.stamps[path]; exists {
 			if err := p.validateFile(path, expected); err != nil {
 				return err

@@ -1,15 +1,15 @@
 # D&D 5e Monsters
 
-Version 1 contains all 3,617 entries in the public, unfiltered
+The pack contains all 3,617 entries in the public, unfiltered
 [D&D Beyond monster catalog](https://www.dndbeyond.com/monsters), retrieved on
 October 13, 2026 across 181 pages. It includes current, Legacy, variant,
 adventure, and partner entries from that listing.
 
 ## Using the plugin
 
-Open the authenticated lobby and choose **D&D 5e Monsters v1** when creating a
-session. The plugin is discovered from `plugins/dnd-5e/1/`; no import or server
-restart is needed. Existing sessions retain their selected plugin. The local
+Open the authenticated lobby and choose **D&D 5e Monsters** when creating a
+session. New tables use the latest installed pack. Existing sessions retain the
+release they started with, including its artwork. The local
 `-dev` board continues to use the built-in plugin.
 
 All entries are NPC tokens with the listed creature size. The 158 entries listed
@@ -38,12 +38,8 @@ using that map, to keep your own encounter while leaving the default available.
 | Ancient Ruins | 30 × 30 |
 | Rocky Outcropping | 30 × 30 |
 
-The maps are 1254 × 1254 PNG images in `1/maps/`, generated with the built-in
-image_gen tool. They use a consistent top-down fantasy style with no baked-in
-grid, labels, creatures, or tokens; the app supplies the grid and live encounter
-state. All maps use five feet per grid square. Their definitions are in
-[`1/maps.json`](1/maps.json); the full generation prompts are recorded in
-[`1/map-artwork.json`](1/map-artwork.json).
+The [painted maps](5/maps.json) use 40 pixels per square. The app overlays
+the grid and live encounter state; no grid or tokens are baked into the art.
 
 ## Names and artwork
 
@@ -51,18 +47,13 @@ Each key uses the catalog's numeric monster ID (`monster-5194867`, for example),
 so repeated names remain separate entries. Legacy entries carry a `(Legacy)`
 suffix. Other repeated labels include the source book; labels that would exceed
 the app's 80-character limit or still repeat use the monster ID as a suffix.
-`catalog.json` retains the original names, sizes, source books, monster links,
-Legacy flags, and artwork URLs for every entry.
-
-The pack includes 2,760 individual 100 × 100 listing thumbnails. These images are
-stored locally so spawning tokens does not depend on D&D Beyond being available.
-The other 857 catalog listings provide a creature-type icon rather than an
-individual portrait; those entries use the app's default NPC artwork. Their keys
-are recorded in `catalog.json` under `monstersWithoutArtwork`.
-
-Artwork comes from the linked D&D Beyond listings. Original artwork ownership
-remains with its respective creators and publishers; this pack does not grant a
-separate artwork license.
+All 3,617 tokens use original [illustrated stand-ins](../../tools/portraits/README.md),
+including the 857 entries that lacked listing thumbnails. The [current pack](5/plugin.json)
+retains 1,240 reviewed portraits and replaces the 2,377 automatic assignments.
+See the [first](../../docs/dnd-portrait-review.jpg) and [final](../../docs/dnd-portrait-final.jpg)
+comparisons. Related variants can share artwork. Named characters are original
+interpretations rather than official likenesses. The retained v1 thumbnails
+belong to their respective owners.
 
 ## Retention and updates
 

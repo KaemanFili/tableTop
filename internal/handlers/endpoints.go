@@ -10,6 +10,7 @@ import (
 	"tableTop/main/internal/app/model"
 	"tableTop/main/internal/app/persistence"
 	"tableTop/main/internal/auth"
+	"tableTop/main/internal/dice"
 	"tableTop/main/templates"
 )
 
@@ -24,18 +25,18 @@ type EndpointHandler struct {
 	assetRoot        string
 	routePrefix      string
 	preferences      *persistence.PlayerPreferencesLibrary
+	dicePresets      []dice.Preset
 }
 
 func NewEndpointHandler(state *model.AppState, webSocketHandler *WebSocketHandler, library *persistence.UnitLibrary, maps ...*persistence.MapLibrary) *EndpointHandler {
 	return newEndpointHandler(state, webSocketHandler, library, ".", maps...)
 }
 
-func NewTableEndpointHandler(state *model.AppState, ws *WebSocketHandler, units *persistence.UnitLibrary, maps *persistence.MapLibrary, assetRoot, prefix string, preferences ...*persistence.PlayerPreferencesLibrary) *EndpointHandler {
+func NewTableEndpointHandler(state *model.AppState, ws *WebSocketHandler, units *persistence.UnitLibrary, maps *persistence.MapLibrary, assetRoot, prefix string, preferences *persistence.PlayerPreferencesLibrary, presets []dice.Preset) *EndpointHandler {
 	handler := newEndpointHandler(state, ws, units, assetRoot, maps)
 	handler.routePrefix = prefix
-	if len(preferences) > 0 {
-		handler.preferences = preferences[0]
-	}
+	handler.preferences = preferences
+	handler.dicePresets = presets
 	return handler
 }
 
@@ -106,10 +107,14 @@ func (h *EndpointHandler) index(w http.ResponseWriter, r *http.Request) {
 		spawnMenuData
 		UnitSizes    template.JS
 		UnitStatuses []model.UnitStatusOption
+		DicePresets  []dice.Preset
 		IsGM         bool
 		User         *auth.User
 		Hotkeys      template.JS
-	}{UnitSizes: template.JS(sizes), UnitStatuses: h.state.UnitStatuses(), IsGM: auth.IsGM(r), User: auth.CurrentUser(r), Hotkeys: template.JS(hotkeys)}
+	}{
+		UnitSizes: template.JS(sizes), UnitStatuses: h.state.UnitStatuses(), DicePresets: h.dicePresets,
+		IsGM: auth.IsGM(r), User: auth.CurrentUser(r), Hotkeys: template.JS(hotkeys),
+	}
 	if err := h.indexTemplate.ExecuteTemplate(w, "index.html", data); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}

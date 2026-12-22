@@ -161,6 +161,15 @@ Example `plugin.json`:
 }
 ```
 
+Schema 2 also accepts an optional `"dice": "dice.json"` path to a bounded,
+[data-only preset list](../docs/plugins.md#optional-dice-presets). When present,
+validate it at discovery and include it in the immutable fingerprint. Only the
+session's bound pack supplies custom dice for the normal die selector. Each
+request group uses either `sides` for a standard die or `preset` for a named
+set, plus `qty` and a single group `modifier`. A preset can also specify `mode`.
+The server resolves each set independently, adding every group subtotal to the
+roll total. Without this field the standard dice roller is unchanged.
+
 Example `maps.json` entry:
 
 ```json

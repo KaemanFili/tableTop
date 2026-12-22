@@ -7,6 +7,17 @@
     const form = document.getElementById('dice-form');
     const inputs = document.getElementById('dice-inputs');
     const groups = document.getElementById('dice-groups');
+    const addButton = document.getElementById('add-dice-group');
+    const template = document.getElementById('dice-group-template');
+    const presets = new Map();
+    const definitions = document.getElementById('dice-presets');
+    if (definitions) {
+        const select = template.content.querySelector('[name="sides"]');
+        for (const preset of JSON.parse(definitions.textContent)) {
+            presets.set(preset.id, preset);
+            select.add(new Option(dieName(preset.name), preset.id));
+        }
+    }
     const errorMessage = document.getElementById('dice-error');
     const shareRolls = document.getElementById('share-dice-rolls');
     const backdrop = document.getElementById('dice-backdrop');
@@ -35,8 +46,42 @@
         return mobile() ? null : row.querySelector('input');
     }
 
+    // Existing packs name standalone rolls. Present them as dice without editing pinned files.
+    function dieName(name) {
+        return name.replace(/ Roll$/, ' Dice');
+    }
+
+    function dieChip(die, negative = false) {
+        const chip = document.createElement('span');
+        chip.className = 'dice-die';
+        if (die.color) chip.style.borderLeftColor = die.color;
+        chip.textContent = die.name ? `${die.name} d${die.sides}` : `d${die.sides}`;
+        if (die.value !== undefined) chip.append(`: ${negative ? '−' : ''}${die.value}`);
+        return chip;
+    }
+
+    groups.addEventListener('change', event => {
+        if (event.target.name !== 'sides' || !presets.size) return;
+        const row = event.target.closest('.dice-group');
+        const preset = presets.get(event.target.value);
+        const options = row.querySelector('.dice-options');
+        const mode = options.querySelector('[name="mode"]');
+        options.hidden = !preset;
+        row.querySelectorAll('.dice-modifier input, .dice-modifier button').forEach(control => {
+            control.disabled = !!preset && !preset.allowModifier;
+        });
+        mode.replaceChildren(new Option('Normal', 'normal'));
+        if (preset) {
+            options.querySelector('.dice-breakdown').replaceChildren(...preset.dice.map(d => dieChip(d)));
+            if (preset.advantage) mode.add(new Option(`Advantage (+d${preset.advantage.sides})`, 'advantage'));
+            if (preset.disadvantage) mode.add(new Option(`Disadvantage (−d${preset.disadvantage.sides})`, 'disadvantage'));
+        }
+        mode.hidden = mode.disabled = mode.options.length === 1;
+        errorMessage.hidden = true;
+        menuUI.position(panel, button, {placement: 'above'});
+    });
+
     function addGroup() {
-        const template = document.getElementById('dice-group-template');
         groups.append(template.content.cloneNode(true));
         updateRemoveButtons();
         return groups.lastElementChild;
@@ -49,33 +94,70 @@
     }
 
     function readGroups() {
-        const selected = [...groups.children].map(row => ({
-            qty: Number(row.querySelector('[name="quantity"]').value),
-            sides: Number(row.querySelector('[name="sides"]').value),
-            modifier: Number(row.querySelector('[name="modifier"]').value),
-        }));
-        if (selected.some(group => !Number.isInteger(group.qty) || group.qty < 1 ||
-            ![4, 6, 8, 10, 12, 20, 100].includes(group.sides) || !Number.isSafeInteger(group.modifier) || Math.abs(group.modifier) > 1000000)) {
-            throw new Error('Use whole numbers for counts and modifiers.');
-        }
-        if (selected.reduce((total, group) => total + group.qty, 0) > 100) {
+        let count = 0;
+        const selected = [...groups.children].map(row => {
+            const qty = row.querySelector('[name="quantity"]').valueAsNumber;
+            const die = row.querySelector('[name="sides"]').value;
+            const preset = presets.get(die);
+            const modifier = preset && !preset.allowModifier ? 0 : row.querySelector('[name="modifier"]').valueAsNumber;
+            if (!Number.isInteger(qty) || qty < 1 || !Number.isSafeInteger(modifier) || Math.abs(modifier) > 1000000) {
+                throw new Error('Use whole numbers for counts and modifiers.');
+            }
+            if (preset) {
+                const mode = row.querySelector('[name="mode"]').value || 'normal';
+                count += qty * (preset.dice.length + (mode === 'normal' ? 0 : 1));
+                return {qty, preset: preset.id, mode, modifier};
+            }
+            count += qty;
+            return {qty, sides: Number(die), modifier};
+        });
+        if (count > 100) {
             throw new Error('Roll up to 100 dice at a time.');
         }
         return selected;
+    }
+
+    function rollTitle(message) {
+        return message.rollerName
+            ? `${message.rollerName} rolled${message.private ? ' privately' : ''}`
+            : message.private ? 'Your private roll' : ownRequests.has(message.requestId) ? 'You rolled' : 'A player rolled';
+    }
+
+    function showSets(line, group) {
+        for (const set of group.sets) {
+            const breakdown = document.createElement('div');
+            breakdown.className = 'dice-breakdown';
+            set.dice.forEach((die, i) => {
+                const negative = group.mode === 'disadvantage' && i === set.dice.length - 1;
+                breakdown.append(dieChip(die, negative));
+            });
+            if (set.outcome) {
+                const outcome = document.createElement('span');
+                outcome.className = 'dice-outcome';
+                outcome.textContent = set.outcome;
+                breakdown.append(outcome);
+            }
+            line.append(breakdown);
+        }
     }
 
     function showResults(target, message) {
         target.replaceChildren();
         if (target === result && message.rollerName) {
             const roller = document.createElement('div');
-            roller.textContent = `${message.rollerName} rolled${message.private ? ' privately' : ''}`;
+            roller.textContent = rollTitle(message);
             target.append(roller);
         }
         message.groups.forEach(group => {
             const modifier = group.modifier === 0 ? '' : ` ${group.modifier > 0 ? '+' : '−'}${Math.abs(group.modifier)}`;
             const line = document.createElement('div');
             line.className = 'dice-group-result';
-            line.textContent = `${group.qty}d${group.sides}${modifier}: [${group.values.join(', ')}]${modifier} = ${group.subtotal}`;
+            if (group.preset) {
+                line.textContent = `${group.qty} × ${dieName(group.name)}${modifier} = ${group.subtotal}`;
+                showSets(line, group);
+            } else {
+                line.textContent = `${group.qty}d${group.sides}${modifier}: [${group.values.join(', ')}]${modifier} = ${group.subtotal}`;
+            }
             target.append(line);
         });
         const summary = document.createElement('strong');
@@ -84,18 +166,16 @@
     }
 
     function notify(message) {
-        const title = message.rollerName
-            ? `${message.rollerName} rolled${message.private ? ' privately' : ''}`
-            : message.private ? 'Your private roll' : ownRequests.has(message.requestId) ? 'You rolled' : 'A player rolled';
         const details = document.createElement('div');
         showResults(details, message);
-        notifications.show(title, details);
+        notifications.show(rollTitle(message), details);
     }
 
     function receiveRoll(message) {
         if (received.has(message.id)) return received.get(message.id);
         notify(message);
         showResults(result, message);
+        if (presets.size && !panel.hidden) menuUI.position(panel, button, {placement: 'above'});
         const task = animation.play(message);
         received.set(message.id, task);
         if (received.size > 1000) received.delete(received.keys().next().value);
@@ -148,12 +228,12 @@
         }
         else menu.close();
     });
-    document.getElementById('add-dice-group').addEventListener('click', () => {
+    addButton.addEventListener('click', () => {
         const row = addGroup();
         menuUI.position(panel, button, {placement: 'above'});
         focusTarget(row)?.focus({preventScroll: true});
     });
-    groups.addEventListener('click', event => {
+    inputs.addEventListener('click', event => {
         const step = event.target.closest('[data-dice-step]');
         if (step) {
             const input = step.closest('.dice-stepper').querySelector('input');
@@ -168,7 +248,7 @@
         if (!remove || groups.children.length === 1) return;
         remove.closest('.dice-group').remove();
         updateRemoveButtons();
-        focusTarget()?.focus({preventScroll: true});
+        focusTarget(groups)?.focus({preventScroll: true});
     });
     form.addEventListener('submit', event => {
         event.preventDefault();

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -72,6 +73,12 @@ func NewWithStoreAndOriginPolicy(dir, assets string, store persistence.LibrarySt
 	return manager, nil
 }
 
+// WarmPlugins validates installed versions for the lobby and pinned sessions.
+// Later discovery reuses the validated packs and still detects file changes.
+func (m *Manager) WarmPlugins() int {
+	return len(plugins.Discover(m.pluginDirs, m.pluginBounds))
+}
+
 func (m *Manager) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /lobby", m.lobby)
 	mux.HandleFunc("GET /preferences", m.showPreferences)
@@ -93,6 +100,19 @@ func (m *Manager) RegisterRoutes(mux *http.ServeMux) {
 
 var lobbyTemplate = template.Must(template.ParseFS(templates.FS, "lobby.html"))
 
+// New tables use the latest available version. Existing bindings still resolve
+// against every installed version, even when a newer pack has a different name.
+func (m *Manager) pluginChoices() []plugins.Pack {
+	packs := plugins.Discover(m.pluginDirs, m.pluginBounds)
+	latest := make(map[string]int)
+	for _, pack := range packs {
+		latest[pack.ID] = max(latest[pack.ID], pack.Version)
+	}
+	return slices.DeleteFunc(packs, func(pack plugins.Pack) bool {
+		return pack.Version < latest[pack.ID]
+	})
+}
+
 func (m *Manager) renderLobby(w http.ResponseWriter, r *http.Request, message string, status int) {
 	user := auth.CurrentUser(r)
 	tables := m.library.ForUser(user.ID)
@@ -106,7 +126,7 @@ func (m *Manager) renderLobby(w http.ResponseWriter, r *http.Request, message st
 		Tables        []persistence.TableDefinition
 		Plugins       []plugins.Pack
 		Error, Invite string
-	}{user, tables, plugins.Discover(m.pluginDirs, m.pluginBounds), message, r.URL.Query().Get("invite")})
+	}{user, tables, m.pluginChoices(), message, r.URL.Query().Get("invite")})
 }
 
 func (m *Manager) lobby(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +142,7 @@ func (m *Manager) create(w http.ResponseWriter, r *http.Request) {
 	m.deleteMu.Lock()
 	defer m.deleteMu.Unlock()
 	var selected *plugins.Pack
-	for _, pack := range plugins.Discover(m.pluginDirs, m.pluginBounds) {
+	for _, pack := range m.pluginChoices() {
 		if pack.Selection() == r.PostForm.Get("plugin") {
 			copy := pack
 			selected = &copy
@@ -269,7 +289,7 @@ func (m *Manager) handler(id string) (http.Handler, error) {
 			return nil, err
 		}
 	}
-	endpoints := handlers.NewTableEndpointHandler(state, sockets, units, maps, m.assets, "/sessions/"+id, m.preferences)
+	endpoints := handlers.NewTableEndpointHandler(state, sockets, units, maps, m.assets, "/sessions/"+id, m.preferences, defaults.DicePresets())
 	mux := http.NewServeMux()
 	endpoints.RegisterRoutes(mux)
 	sockets.RegisterRoutes(mux)

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 2,
+  "id": "builtin",
+  "version": 4,
+  "name": "Built-in",
+  "description": "Reviewed portraits: 2 of 2 tokens matched.",
+  "maps": "maps.json",
+  "statuses": "statuses.json",
+  "units": "units.json"
+}

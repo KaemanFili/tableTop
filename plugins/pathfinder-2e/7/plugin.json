@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 2,
+  "id": "pathfinder-2e",
+  "version": 7,
+  "name": "Pathfinder 2e Remaster",
+  "description": "Reviewed portraits: 505 of 507 tokens matched.",
+  "maps": "maps.json",
+  "units": "units.json",
+  "statuses": "statuses.json"
+}

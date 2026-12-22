@@ -54,6 +54,33 @@ func (f tableTestFixture) createPluginSession(t *testing.T, owner *http.Client) 
 	path := response.Header.Get("Location")
 	return testSession{path, strings.Split(path, "/")[2]}
 }
+
+func TestNewSessionsOnlyOfferLatestPluginVersion(t *testing.T) {
+	f := newTableTestFixture(t)
+	v1 := f.installPlugin(t)
+	owner := f.login("owner")
+	existing := f.createPluginSession(t, owner)
+	v2 := filepath.Join(filepath.Dir(v1), "2")
+	if err := os.CopyFS(v2, os.DirFS(v1)); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"schemaVersion":2,"id":"forest","version":2,"name":"Woodland","maps":"maps.json","units":"units.json","statuses":"statuses.json"}`
+	if err := os.WriteFile(filepath.Join(v2, "plugin.json"), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, lobby := f.request(owner, "GET", "/lobby", "", http.StatusOK)
+	if strings.Contains(lobby, `value="forest/1"`) || !strings.Contains(lobby, `value="forest/2"`) || !strings.Contains(lobby, `value="builtin/1"`) {
+		t.Fatal("lobby should offer the latest version of each plugin")
+	}
+	if !strings.Contains(lobby, `<option value="forest/2">Woodland</option>`) {
+		t.Fatal("plugin picker should show only the name and retain the versioned value")
+	}
+	f.request(owner, "POST", "/sessions", "name=Old&plugin=forest/1", http.StatusBadRequest)
+	f.request(owner, "POST", "/sessions", "name=New&plugin=forest/2", http.StatusSeeOther)
+	f.request(owner, "GET", existing.path, "", http.StatusOK)
+	f.request(owner, "POST", existing.path+"unit?unitID="+plugins.StableID("forest", "unit", "scout"), "", http.StatusOK)
+}
+
 func TestSessionCreationStoresOnlyOwnedEmptyLibraries(t *testing.T) {
 	f := newTableTestFixture(t)
 	f.installPlugin(t)

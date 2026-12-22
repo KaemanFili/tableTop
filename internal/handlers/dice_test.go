@@ -13,6 +13,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"tableTop/main/internal/app/model"
+	"tableTop/main/internal/dice"
 )
 
 func TestDiceRollSharedResultsAndValidation(t *testing.T) {
@@ -52,6 +53,10 @@ func TestDiceRollSharedResultsAndValidation(t *testing.T) {
 	}
 	for _, body := range []string{
 		`{}`, `{"requestId":"test","groups":[]}`,
+		`{"requestId":"test","preset":"duality"}`,
+		`{"requestId":"test","groups":[{"qty":1,"preset":"duality"}]}`,
+		`{"requestId":"test","groups":[{"qty":1,"sides":20},{"qty":1,"preset":"duality"}]}`,
+		`{"requestId":"test","groups":[{"qty":1,"preset":"duality","outcome":"Critical Success"}]}`,
 		`{"requestId":"test","rollerName":"Imposter","groups":[{"qty":1,"sides":6,"modifier":0}]}`,
 		`{"requestId":"test","groups":[{"qty":0,"sides":6,"modifier":0}]}`,
 		`{"requestId":"test","groups":[{"qty":1,"sides":7,"modifier":0}]}`,
@@ -76,7 +81,7 @@ func TestDiceRollSharedResultsAndValidation(t *testing.T) {
 	}
 	var total int64
 	for index, group := range result.Groups {
-		expected := []diceGroup{{Qty: 2, Sides: 6, Modifier: 3}, {Qty: 1, Sides: 20, Modifier: -2}, {Qty: 2, Sides: 6, Modifier: -1}}[index]
+		expected := []dice.GroupRequest{{Qty: 2, Sides: 6, Modifier: 3}, {Qty: 1, Sides: 20, Modifier: -2}, {Qty: 2, Sides: 6, Modifier: -1}}[index]
 		if group.Qty != expected.Qty || group.Sides != expected.Sides || group.Modifier != expected.Modifier || len(group.Values) != group.Qty {
 			t.Fatalf("wrong group: %+v", group)
 		}

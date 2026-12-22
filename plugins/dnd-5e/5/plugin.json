@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 2,
+  "id": "dnd-5e",
+  "version": 5,
+  "name": "D&D 5e Monsters",
+  "description": "Reviewed portraits: 3,617 of 3,617 tokens matched.",
+  "maps": "maps.json",
+  "units": "units.json",
+  "statuses": "statuses.json"
+}

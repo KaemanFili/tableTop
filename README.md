@@ -2,6 +2,37 @@
 
 A virtual tabletop for playing tabletop RPGs in your browser.
 
+## Available plugins
+
+In the signed-in lobby, choose a **Plugin** when creating a session. The picker
+shows one name per game. The private single board starts with **Built-in**.
+
+| Plugin | Player characters | NPCs and monsters | Conditions | Maps |
+| --- | --- | --- | ---: | ---: |
+| Built-in | Knight | Goblin | 16 | 0 |
+| [D&D 5e Monsters](plugins/dnd-5e/README.md) | None | 3,617 monster entries | 16 | 11 |
+| [Daggerheart](plugins/daggerheart/README.md) | 13 class templates | 328 NPCs and adversaries across four tiers | 16 | 11 |
+| [Pathfinder 2e Remaster](plugins/pathfinder-2e/README.md) | 29 class templates and 160 pregenerated characters | 1,208 entries from Monster Core, Monster Core 2, and NPC Core | 43 | 11 |
+
+These counts describe the current installation and include variants. The default
+Docker image has smaller Daggerheart and Pathfinder rosters (64 and 491 NPCs,
+respectively). See [private catalog setup](docs/plugins.md#expanded-local-catalogs)
+for the larger rosters above. The three fantasy plugins share the same 11 encounter maps.
+
+Plugins supply artwork, read-only defaults and optional custom dice. On new
+Daggerheart tables, choose **Duality Dice** in the **Die** dropdown. Each count
+rolls one gold Hope d12 and one purple Fear d12. Choose Normal, Advantage (+1d6)
+or Disadvantage (−1d6) for that row. Only the two d12s determine the outcome;
+doubles are a critical success with Hope. Use **Add dice** to include standard
+dice in the same roll. Each row’s modifier applies once. D&D, Pathfinder and
+Built-in keep the standard dice. See [Duality details](plugins/daggerheart/README.md#duality-dice).
+
+Daggerheart’s 16 markers include three standard conditions and 13 adversary conditions. Use
+**Create copy** to customize a unit or map without changing the original. Each
+session keeps its chosen plugin release. See [plugin deployment](docs/plugins.md)
+for installation and backups, or the [plugin specification](spec/plugin-system-spec.md)
+for the file format.
+
 ## Run with Docker Compose
 
 | Setup guide | What it runs |
@@ -139,15 +170,12 @@ The menu stays open beside the resized token. `POST /unit/{id}/size` accepts
 `direction=up` or `direction=down`.
 
 Remove deletes that placed token from server memory and connected boards,
-and closes its menu. Status toggles a grid of colored D&D condition
-circles above the token (below it when there is no room above). Hover or focus a
-circle to see its name. The grid has six statuses per row, with the remaining
-statuses on the last row. Opening the picker leaves names hidden; press Down on
-Status to focus the first circle, then use Left/Right, Home, and End to move
-between circles. Selecting a circle applies that status to the placed token,
+and closes its menu. Status opens a grid of colored circles, six per row, for
+all of the plugin’s conditions. Hover or focus a circle to see its name. Press
+Down on Status to focus the first circle, then use Left/Right, Home, or End to
+move between circles. Selecting a circle applies that status to the placed token,
 adds a border in its color, and shows the name, size, and status on separate
-lines on hover. Blinded uses deep blue, Deafened coral, Incapacitated burgundy,
-Invisible pale cyan, and Petrified sandstone to distinguish the former gray tones. Choosing another status replaces it; choosing the selected status again
+lines on hover. Choosing another status replaces it; choosing the selected status again
 clears it. Status changes synchronize across connected boards and page reloads,
 and reset with placed tokens on server restart. Escape closes the status row first and returns focus to
 Status; pressing Escape again closes the action menu. Outside
@@ -157,7 +185,7 @@ copies available. `DELETE /unit/{id}` removes a placed token; repeating it succe
 
 The **Spawn unit** button (horned monster head) opens a library with independently
 collapsible PC and NPC lists. Each entry shows a name and image; selecting it
-spawns a copy on the tabletop. Knight (PC) and Goblin (NPC) are included initially.
+spawns a copy on the tabletop. The selected plugin supplies the default roster.
 Each list separates **Your units** from a collapsed **Defaults** dropdown. The
 map library similarly separates **Your maps** and **Defaults**. Owned copies
 appear with your content; searching opens any matching dropdowns.
@@ -171,9 +199,9 @@ owned/default group. **Previous** and **Next** browse the remaining results;
 clearing the search returns to the first page. Counts include all matches.
 
 The spawn button shows a loading state while opening its menu. The lobby shows
-progress immediately when creating, joining, or opening a session. Plugin discovery
-reuses decoded content in memory while checking for changed or removed files,
-so repeated session loads avoid decoding the entire monster and map collection.
+progress immediately when creating, joining, or opening a session. The server
+validates installed plugins at startup, before accepting sign-ins. The lobby
+reuses those results and checks for changes. Browsers fetch artwork on demand.
 
 Loading a map or reopening a board centers the map in each viewer's screen.
 Panning stays local to that viewer, and updates or saves of the same background
@@ -218,18 +246,16 @@ keeps the current zoom. **Save and Use Map** displays the map for everyone. If
 existing content won't fit, increase padding or save and clear the board first.
 New units spawn at the center of the artwork on maps with variable grids.
 PNG, JPEG, and GIF images up to 10 MB and 4096 × 4096 pixels are supported.
-Saved maps live in `data/maps.json` and `data/maps/`; the currently displayed map
-is kept in memory and resets when the server restarts.
+The currently displayed map is kept in memory and resets when the server restarts.
 
 **Save Map** updates the currently displayed map's saved entry with all placed
 tokens (including positions, sizes, statuses, and image framing), pen strokes,
 ordered fog paint and erasure, and visible rulers. It retains the map artwork and
 grid alignment. Repeated saves replace the previous board content for that map;
 Clear Map leaves the saved entry intact. Temporary pings and personal UI settings
-are excluded. Create a map before saving. The board content is stored alongside
-its map definition in `data/maps.json`, with the original image in `data/maps/`
-and token artwork in `data/images/` or `static/images/`. Keep these together when
-backing up. Use Load Map to restore this content, including after a server restart.
+are excluded. Create a map before saving. The board is stored with its map definition in MongoDB or the session’s
+`maps.json`. Back up the definitions, uploaded artwork, and any plugin files the
+session uses. Use Load Map to restore the saved board after a restart.
 
 Click the eye in the top-right corner to hide the controls, menus, and dice
 notifications. Click the crossed-out eye to bring them back. Hiding
@@ -332,10 +358,9 @@ to leave it. Form errors preserve the name, type, size, and image framing; an im
 
 [MongoDB storage](docs/mongodb.md) stores map and unit definitions as documents,
 embeds each saved board in its map, and reads status names and colors from a
-status additions document. Plugin defaults are read directly from retained
-version folders. Docker Compose enables MongoDB by default; for a host process, set
+status additions document. Plugin defaults are read from the session’s plugin folder. Docker Compose enables MongoDB by default; for a host process, set
 `TABLETOP_MONGODB_URI` to enable it. New tabletops initialize empty owned libraries.
-Artwork stays in the data directory. The following file-storage details apply
+Uploaded artwork stays in the data directory. The following file-storage details apply
 when MongoDB is not configured.
 
 Created unit definitions are stored in `data/units.json`, with uploaded artwork
@@ -356,9 +381,9 @@ The server validates names, types, upload sizes, image formats, and dimensions.
 Library updates use an atomic file replacement; failed saves do not publish an
 entry. An unreadable or invalid library stops startup rather than replacing it.
 
-Built-in image files live in `static/images`. The `unitImages` registry in
-`internal/handlers/images.go` maps their image IDs to files. Both built-in and
-uploaded artwork is served through `/images/{id}`; unknown image IDs return 404.
+Plugin portraits live in their plugin folders. The server resolves `/images/{id}`
+to plugin artwork, a fallback image in `static/images`, or an uploaded image.
+Unknown image IDs return 404.
 Clients never choose a server filesystem path.
 
 Each placed unit has a distinct `ID`, a name, a `UnitType`, a `Size`, and an `ImageID`.
@@ -390,15 +415,9 @@ Sizes persist with the library and are retained when tokens move or reload.
 
 - [ ] Explore dedicated Docker/Go workers for sessions and a shared Redis plugin
   metadata cache; see [proposed session workers](docs/session-workers.md).
-- [x] Add an option to delete saved units from the unit library.
-- [x] Add an option to delete saved maps from the map library.
 - [ ] Optimize large saved boards by separating strokes and ordered fog into
   referenced documents or bounded batches if board limits increase; see
   [MongoDB storage](docs/mongodb.md).
-
-Choose one installed plugin version when creating a tabletop. Its defaults stay
-read-only; tabletop additions and copies are persisted separately. See
-[plugin deployment](docs/plugins.md) and the [plugin spec](spec/plugin-system-spec.md).
 
 ## License
 

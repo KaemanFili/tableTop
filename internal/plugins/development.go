@@ -51,10 +51,14 @@ func developmentBinding(dir string, dirs []string, bounds Bounds, limits *persis
 	return binding, persistence.WriteContentJSON(path, binding, limits)
 }
 func builtinBinding(dirs []string, bounds Bounds) (model.PluginBinding, error) {
+	var latest Pack
 	for _, pack := range Discover(dirs, bounds) {
-		if pack.ID == "builtin" && pack.Version == 1 {
-			return pack.Binding(), nil
+		if pack.ID == "builtin" && pack.Version > latest.Version {
+			latest = pack
 		}
+	}
+	if latest.Version > 0 {
+		return latest.Binding(), nil
 	}
 	return model.PluginBinding{}, errors.New("built-in plugin unavailable")
 }
