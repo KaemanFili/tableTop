@@ -506,7 +506,7 @@ def render(spec):
 
 if __name__ == '__main__':
     OUT.mkdir(exist_ok=True)
-    specs = json.loads((ROOT.parent.parent/'plugins/dnd-5e/1/maps.json').read_text())
+    specs = json.loads((ROOT.parent.parent/'plugins/dnd-5e/5/maps.json').read_text())
     for entry in specs:
         if len(sys.argv)==1 or entry['key'] in sys.argv[1:]:
             render(entry)

@@ -7,7 +7,7 @@ COPY main.go ./
 COPY internal ./internal
 COPY templates ./templates
 COPY plugins/bundled.go ./plugins/
-COPY plugins/builtin/1/*.json ./plugins/builtin/1/
+COPY plugins/builtin/4 ./plugins/builtin/4
 
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/tabletop .
 RUN mkdir -p /runtime/data /runtime/tmp && \
@@ -31,6 +31,7 @@ FROM runtime AS current-catalogs
 COPY plugins/builtin/4 ./plugins/builtin/4
 COPY plugins/dnd-5e/5 ./plugins/dnd-5e/5
 
-# Compatibility image for installations with existing pinned bundled packs.
-FROM runtime AS bundled
-COPY plugins ./plugins
+# Include all bundled catalogs. Mount older versions needed by pinned tables separately.
+FROM current-catalogs AS bundled
+COPY plugins/daggerheart/9 ./plugins/daggerheart/9
+COPY plugins/pathfinder-2e/7 ./plugins/pathfinder-2e/7

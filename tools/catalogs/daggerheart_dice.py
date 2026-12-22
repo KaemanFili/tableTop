@@ -30,6 +30,6 @@ def build(source, output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path, help='Reviewed Daggerheart v8 directory')
-    parser.add_argument('--output', type=Path, default=PLUGINS, help='plugin root')
+    parser.add_argument('--output', type=Path, required=True, help='Private plugin root')
     args = parser.parse_args()
     build(args.source, args.output)

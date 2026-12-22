@@ -15,18 +15,13 @@ If you keep that mental model in mind, the code becomes much easier to follow.
 
 Startup begins in [main.go](../main.go):
 
-1. The process reads flags and environment variables.
-2. It builds a storage limits object and configures authentication.
-3. If auth is enabled, it registers the authenticated routes and wraps the mux with the auth middleware.
-4. If dev mode is enabled, it creates a local development board instead of the production session flow.
-5. It starts an HTTP server on port 18080 with the global request guard.
+`startupMode` chooses the listener and whether to require sign-in:
 
-The key difference between dev mode and the normal app is this:
+- With authentication and WebSocket origin variables unset, `go run .` serves a single private board on `127.0.0.1:18080`.
+- `go run . -dev` forces the private board on **all interfaces** (`:18080`), ignoring sign-in and configured origin settings. The [local Compose setup](setup-local.md) uses this inside a container and publishes only to host loopback.
+- Otherwise, even an empty auth setting triggers authenticated configuration checks. The app creates one [table manager](../internal/tables/tables.go), validates installed plugins before listening, and wraps the routes in authentication middleware. For signed-in users, `/` redirects to `/lobby`.
 
-- dev mode creates a single board directly from plugin defaults and local libraries.
-- production mode creates a lobby and per-session table manager through [internal/tables/tables.go](../internal/tables/tables.go).
-
-That split is important. The production app is not one board with many users; it is one server that creates many independent tabletop sessions.
+Both paths apply storage limits and can use [MongoDB](mongodb.md). The private board uses the `dev` scope and pins its Built-in release in `data/plugin-binding.json`. The process wraps either handler in the global request guard before listening.
 
 ## 2. The session boundary
 
@@ -40,7 +35,7 @@ The manager:
 - loads per-session storage folders for units and maps
 - creates a fresh AppState, WebSocketHandler, and EndpointHandler for each table
 
-This code is the “front door” for a session. When a request arrives at a URL like /sessions/ABC123/, the manager looks up the session, verifies the user can access it, and then serves the board handler for that table.
+The HTTP and WebSocket paths below are **board-relative**. In authenticated mode, the browser prepends `/sessions/{table}`. The manager checks membership, assigns the GM role to the owner and removes the prefix before routing to that table's handlers. For example, `POST /sessions/ABC123/unit` reaches `POST /unit`.
 
 That means the board is not a global singleton. Every session gets its own:
 
@@ -64,7 +59,7 @@ The core type is AppState in [internal/app/model/state.go](../internal/app/model
 
 The interesting behavior is intentionally simple:
 
-- AddUnit creates a new token with defaults and a generated ID
+- `AddUnitOnMap` places a new token with a generated ID on the current map
 - UpdateUnitPosition mutates the stored token position
 - RemoveUnit deletes it
 - Units returns a snapshot for rendering and broadcasting
@@ -83,15 +78,15 @@ Board endpoints are grouped in [internal/handlers/endpoints.go](../internal/hand
 
 This handler does three jobs:
 
-1. It registers all board routes.
-2. It renders HTML templates from the templates folder and root HTML page.
-3. It applies business logic to the current AppState and WebSocketHandler.
+1. It registers the board's HTTP endpoints.
+2. It renders HTML from the embedded [templates.FS](../templates/templates.go).
+3. It coordinates requests with `AppState`, the libraries and `WebSocketHandler`.
 
 Important examples:
 
 - /: render the main board page
 - /loadExistingUnits: send every current placed token back to the browser
-- /unit: spawn or manipulate unit templates
+- `POST /unit`: spawn a placed token; `POST /unit-library` saves a reusable template
 - /unit/{id}/size: resize a placed token
 - /unit/{id}/status: update a status effect
 - /board/clear: remove all board content for that session
@@ -138,17 +133,16 @@ The key rule is: the board state is updated in the Go server, then synchronized 
 - Browser requests /sessions/{table}/
 - [internal/tables/tables.go](../internal/tables/tables.go) checks membership and route scoping
 - It creates or reuses the managed board for that session
-- [internal/handlers/endpoints.go](../internal/handlers/endpoints.go) renders the main board page and the initial unit set
-- Browser opens the websocket connections for live position and board utility state
+- [internal/handlers/endpoints.go](../internal/handlers/endpoints.go) renders [the board page](../templates/index.html). HTMX fetches placed tokens separately from `/loadExistingUnits`.
+- The browser opens three WebSockets for movement input, position snapshots and board events.
 
 ### C. Spawning a token
 
-1. Browser posts to POST /unit or POST /unit?unitID=...
-2. [internal/handlers/endpoints.go](../internal/handlers/endpoints.go) validates the unit definition and board size limit.
-3. It calls AppState.AddUnit.
-4. It writes a rendered HTML fragment for the token.
-5. It calls the websocket broadcast helper so all clients see the new token.
-6. The browser receives the socket event and updates the board state.
+1. The browser sends `POST /unit?unitID=...` for a library entry.
+2. [internal/handlers/endpoints.go](../internal/handlers/endpoints.go) looks up the definition and checks the 500-token limit.
+3. `AppState.AddUnitOnMap` adds a token without changing its template.
+4. The handler returns the token HTML with `HX-Trigger: unitSpawned` and broadcasts `unit created`.
+5. [boardSync.js](../static/js/realtime/boardSync.js) schedules an HTMX refresh of `/loadExistingUnits` rather than appending the response a second time.
 
 This is a good example of a simple, consistent pattern: mutate state in the model, write the immediate HTTP response, and broadcast the change.
 
@@ -157,16 +151,15 @@ This is a good example of a simple, consistent pattern: mutate state in the mode
 - Browser sends a position message over /ws/updateServer.
 - [internal/handlers/socket_positions.go](../internal/handlers/socket_positions.go) unmarshals the message.
 - It calls AppState.UpdateUnitPosition.
-- It echoes the message back to the current client and broadcasts the updated state to other viewers.
+- It echoes the accepted update directly to the sender. A separate 33 ms ticker sends position snapshots to `/ws/updatePosForClients` subscribers. Board events use `/ws/updateUnitsForClients`.
 
 This path is intentionally low-level and compact. The model is the source of truth, and the websocket handler is mostly a transport layer plus an event fanout.
 
 ### E. Saving or loading a map
 
-- Browser calls POST /map-library or POST /map-library/{id}/load.
-- The handler validates the requested map and/or board data.
-- It updates or restores the saved board in the per-table storage layer.
-- It updates the current AppState and websocket display state so everyone sees the board change.
+- `POST /map-library` creates and selects an uploaded map. It doesn't snapshot the live encounter.
+- `POST /board/save` [snapshots the board](../internal/handlers/maps.go) into the active map. Saving a plugin default creates and selects an owned copy.
+- `POST /map-library/{id}/load` [replaces live content](../internal/handlers/load_map.go) with the selected map and any saved encounter, then notifies connected clients.
 
 Map state is treated as session-scoped content, not global app state, which keeps different tables independent.
 
@@ -270,7 +263,7 @@ The main idea to keep in mind is this:
 
 - [main.go](../main.go) boots the app.
 - [internal/tables/tables.go](../internal/tables/tables.go) creates isolated sessions.
-- [internal/app/model](../internal/app/model) owns the canonical board state.
+- [AppState](../internal/app/model/state.go) owns live tokens and status options. `WebSocketHandler` holds the current map, rulers, strokes, fog and board generation.
 - [internal/handlers/endpoints.go](../internal/handlers/endpoints.go) handles requests.
 - [internal/handlers/websocket.go](../internal/handlers/websocket.go) keeps every client in sync.
 

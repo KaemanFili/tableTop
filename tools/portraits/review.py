@@ -12,7 +12,8 @@ from PIL import Image, ImageOps
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1] / 'plugins'
 ART = HERE / 'reviewed'
-VERSIONS = {'builtin': (3,), 'dnd-5e': (3, 4), 'daggerheart': (5, 6), 'pathfinder-2e': (5, 6)}
+# Public roster first, optionally followed by the expanded private build stage.
+VERSIONS = {'builtin': (4,), 'dnd-5e': (5,), 'daggerheart': (9, 8), 'pathfinder-2e': (7, 8)}
 
 
 def unique(pairs):
@@ -47,21 +48,24 @@ def matching_name(name):
 
 
 def stage(system, version, output, private=None, *, root=ROOT):
+    if version not in VERSIONS[system]:
+        raise ValueError(f'Unsupported roster: {system}/{version}')
     source = root / system / str(version)
     folder = ART / system
     units = json.loads((source / 'units.json').read_text(encoding='utf-8'))
     keys = {u['key'] for u in units}
+    images = {u['image'] for u in units}
+    if len(keys) != len(units) or len(images) != len(units) or not all(
+            re.fullmatch(r'images/[a-f0-9]{24}\.jpg', name) for name in images):
+        raise ValueError('Expected unique keys and individual portrait paths')
     selected = assignments(folder / 'assignments.json', folder, keys)
     if private:
-        if version != 6:
-            raise ValueError('Private assignments require a v6 roster')
+        if version != 8:
+            raise ValueError('Private assignments require an expanded roster')
         extra = assignments(private, folder, keys)
         for key, path in extra.items():
             if selected.setdefault(key, path) != path:
                 raise ValueError(f'Conflicting assignment for {key}')
-    if system == 'dnd-5e' and version == 4:
-        # Never apply a follow-up batch when rebuilding the pinned v4 artwork.
-        selected.update(assignments(folder / 'corrections.json', folder, keys))
     common = json.loads((ART / 'shared.json').read_text(encoding='utf-8'), object_pairs_hook=unique)
     for unit in units:
         key = unit['key']
@@ -72,13 +76,16 @@ def stage(system, version, output, private=None, *, root=ROOT):
                 raise ValueError(f'Invalid shared master: {match}')
             selected[key] = ART / match
 
-    if system == 'dnd-5e' and version == 4 and keys != selected.keys():
-        raise ValueError(f'D&D portrait corrections incomplete: {len(keys - selected.keys())} missing')
+    if system == 'dnd-5e':
+        # The correction batch covers exactly the gaps left by the first review.
+        missing = keys - selected.keys()
+        selected.update(assignments(folder / 'corrections.json', folder, missing))
+        if keys != selected.keys():
+            raise ValueError(f'D&D portrait corrections incomplete: {len(keys - selected.keys())} missing')
 
     # Drafts are never installed. Preserve old pixels for outstanding entries;
     # record each one so partial work cannot be mistaken for reviewed coverage.
-    edition = version + (2 if version in (5, 6) else 1)
-    target = output / system / str(edition)
+    target = output / system / str(version)
     if target.exists():
         raise FileExistsError(target)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -88,7 +95,8 @@ def stage(system, version, output, private=None, *, root=ROOT):
         shutil.copytree(source, draft)
         manifest = draft / 'plugin.json'
         metadata = json.loads(manifest.read_text(encoding='utf-8'))
-        metadata['version'] = edition
+        if (metadata['id'], metadata['version']) != (system, version):
+            raise ValueError(f'Expected {system}/{version}')
         metadata['description'] = f'Art review: {len(selected):,} of {len(units):,} tokens matched.'
         manifest.write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
         for unit in units:
@@ -106,10 +114,10 @@ def stage(system, version, output, private=None, *, root=ROOT):
             report.append(dict(key=unit['key'], name=unit['name'], image=unit['image'],
                                master=master.relative_to(ART).as_posix() if master else None))
         draft.rename(target)
-    (target.parent / f'{edition}-review.json').write_text(
+    (target.parent / f'{version}-review.json').write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     counts = Counter(row['master'] for row in report)
-    print(f'{system}/{edition}: {len(selected)} matched, {counts[None]} outstanding')
+    print(f'{system}/{version}: {len(selected)} matched, {counts[None]} outstanding')
     return report
 
 
@@ -119,9 +127,6 @@ def release(system, folder):
     metadata = json.loads(manifest.read_text(encoding='utf-8'))
     if metadata['id'] != system or not metadata['description'].startswith('Art review: '):
         raise ValueError('Expected a staged art review')
-    if system == 'daggerheart':
-        shutil.copyfile(HERE.parent / 'catalogs/statuses/daggerheart-reviewed.json',
-                        folder / 'statuses.json')
     metadata['description'] = metadata['description'].replace('Art review:', 'Reviewed portraits:')
     manifest.write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
 
@@ -129,17 +134,16 @@ def release(system, folder):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('system', choices=VERSIONS)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument('--expanded', action='store_true')
-    mode.add_argument('--corrections', action='store_true', help='Stage D&D corrections against v4')
-    parser.add_argument('--private', type=Path, help='Local-only additional assignments for v6')
+    parser.add_argument('--source', type=Path, default=ROOT, help='Root containing the input packs')
+    parser.add_argument('--expanded', action='store_true', help='Use a private v8 build under --source')
+    parser.add_argument('--private', type=Path, help='Local-only additional assignments for --expanded')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if args.output.resolve().is_relative_to(ROOT.resolve()):
         parser.error('Use a review directory outside plugins/')
-    if args.expanded and 6 not in VERSIONS[args.system]:
-        parser.error('No expanded roster for this pack')
-    if args.corrections and args.system != 'dnd-5e':
-        parser.error('The correction batch is for D&D only')
-    version = 6 if args.expanded else 4 if args.corrections else VERSIONS[args.system][0]
-    stage(args.system, version, args.output, args.private)
+    if args.expanded and (8 not in VERSIONS[args.system] or args.source == ROOT):
+        parser.error('--expanded requires Daggerheart or Pathfinder and a private --source root')
+    if args.private and not args.expanded:
+        parser.error('--private requires --expanded')
+    version = 8 if args.expanded else VERSIONS[args.system][0]
+    stage(args.system, version, args.output, args.private, root=args.source)

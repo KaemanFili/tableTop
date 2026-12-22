@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,103 +20,94 @@ func TestBundledFantasyTabletops(t *testing.T) {
 		"Entranced", "Enveloped", "Dazed", "Rooted", "Marked", "Chilled", "Trapped", "Guilty",
 	}
 	for _, tc := range []struct {
-		id, version, class, npc, name, condition string
-		pcs, npcs, statuses                      int
+		selection, base, class, npc, name, condition string
+		pcs, npcs, statuses                          int
 	}{
-		{"daggerheart", "1", "pc-guardian", "tier-1-brasshook-tollkeeper", "Brasshook Tollkeeper (T1)", "Vulnerable", 13, 64, 3},
-		{"pathfinder-2e", "1", "pc-alchemist", "npc-goblin-warrior", "Goblin Warrior", "Off-Guard", 16, 491, 43},
-		{"daggerheart", "2", "pc-wizard", "srd-t4-volcanic-dragon-ashen-tyrant", "Volcanic Dragon: Ashen Tyrant (T4)", "Hidden", 13, 328, 3},
-		{"pathfinder-2e", "2", "class-classes-necromancer", "npc-pathfinder-monster-core-2-ahuizotl", "Ahuizotl", "Quickened", 189, 7961, 43},
-		{"daggerheart", "3", "pc-guardian", "tier-1-brasshook-tollkeeper", "Brasshook Tollkeeper (T1)", "Petrified Curse", 13, 64, 102},
-		{"pathfinder-2e", "3", "pc-alchemist", "npc-goblin-warrior", "Goblin Warrior", "Immobilized", 16, 491, 43},
-		{"daggerheart", "4", "pc-wizard", "srd-t4-volcanic-dragon-ashen-tyrant", "Volcanic Dragon: Ashen Tyrant (T4)", "Petrified Curse", 13, 328, 102},
-		{"pathfinder-2e", "4", "class-classes-necromancer", "npc-pathfinder-monster-core-2-ahuizotl", "Ahuizotl", "Immobilized", 189, 7961, 43},
-		{"builtin", "3", "knight", "goblin", "Goblin", "Blinded", 1, 1, 16},
-		{"dnd-5e", "3", "", "monster-17100", "Aarakocra (Legacy)", "Blinded", 0, 3617, 16},
-		{"daggerheart", "5", "pc-guardian", "tier-1-brasshook-tollkeeper", "Brasshook Tollkeeper (T1)", "Petrified Curse", 13, 64, 102},
-		{"pathfinder-2e", "5", "pc-alchemist", "npc-goblin-warrior", "Goblin Warrior", "Immobilized", 16, 491, 43},
-		{"daggerheart", "6", "pc-wizard", "srd-t4-volcanic-dragon-ashen-tyrant", "Volcanic Dragon: Ashen Tyrant (T4)", "Petrified Curse", 13, 328, 102},
-		{"pathfinder-2e", "6", "class-classes-necromancer", "npc-pathfinder-monster-core-2-ahuizotl", "Ahuizotl", "Immobilized", 189, 7961, 43},
-		{"builtin", "4", "knight", "goblin", "Goblin", "Blinded", 1, 1, 16},
-		{"dnd-5e", "4", "", "monster-17100", "Aarakocra (Legacy)", "Blinded", 0, 3617, 16},
-		{"dnd-5e", "5", "", "monster-33290", "Zorbo", "Blinded", 0, 3617, 16},
-		{"pathfinder-2e", "7", "pc-alchemist", "npc-goblin-warrior", "Goblin Warrior", "Immobilized", 16, 491, 43},
-		{"pathfinder-2e", "8", "class-classes-necromancer", "npc-pathfinder-monster-core-2-ahuizotl", "Ahuizotl", "Immobilized", 189, 7961, 43},
-		{"pathfinder-2e", "9", "pc-alchemist", "npc-goblin-warrior", "Goblin Warrior", "Immobilized", 189, 1208, 43},
-		{"daggerheart", "7", "pc-guardian", "tier-1-brasshook-tollkeeper", "Brasshook Tollkeeper (T1)", "Guilty", 13, 64, len(daggerheartDefaults)},
-		{"daggerheart", "8", "pc-wizard", "srd-t4-volcanic-dragon-ashen-tyrant", "Volcanic Dragon: Ashen Tyrant (T4)", "Guilty", 13, 328, len(daggerheartDefaults)},
-		{"daggerheart", "9", "pc-guardian", "tier-1-brasshook-tollkeeper", "Brasshook Tollkeeper (T1)", "Guilty", 13, 64, len(daggerheartDefaults)},
-		{"daggerheart", "10", "pc-wizard", "srd-t4-volcanic-dragon-ashen-tyrant", "Volcanic Dragon: Ashen Tyrant (T4)", "Guilty", 13, 328, len(daggerheartDefaults)},
+		{"builtin/4", "", "knight", "goblin", "Goblin", "Blinded", 1, 1, 16},
+		{"dnd-5e/5", "", "", "monster-33290", "Zorbo", "Blinded", 0, 3617, 16},
+		{"daggerheart/9", "", "pc-guardian", "tier-1-brasshook-tollkeeper", "Brasshook Tollkeeper (T1)", "Guilty", 13, 64, len(daggerheartDefaults)},
+		{"pathfinder-2e/7", "", "pc-alchemist", "npc-goblin-warrior", "Goblin Warrior", "Immobilized", 16, 491, 43},
+		{"daggerheart/10", "daggerheart/9", "pc-wizard", "srd-t4-volcanic-dragon-ashen-tyrant", "Volcanic Dragon: Ashen Tyrant (T4)", "Guilty", 13, 328, len(daggerheartDefaults)},
+		{"pathfinder-2e/9", "pathfinder-2e/7", "class-classes-necromancer", "npc-pathfinder-monster-core-2-ahuizotl", "Ahuizotl", "Immobilized", 189, 1208, 43},
 	} {
-		selection := tc.id + "/" + tc.version
-		t.Run(selection, func(t *testing.T) {
+		t.Run(tc.selection, func(t *testing.T) {
 			f := newTableTestFixture(t)
-			expanded := (tc.id == "daggerheart" || tc.id == "pathfinder-2e") && (tc.version == "2" || tc.version == "4" || tc.version == "6" || tc.version == "8")
-			if expanded || selection == "pathfinder-2e/9" || selection == "daggerheart/10" {
-				if _, err := os.Stat(filepath.Join(f.assets, "plugins", selection)); os.IsNotExist(err) {
-					t.Skip("optional local catalog not installed")
+			// Exercise each bundled release even when a private catalog would
+			// supersede it. Test the private release alongside its bundled base.
+			roots := plugins.Directories(f.assets)
+			root := t.TempDir()
+			install := func(source, selection string) {
+				t.Helper()
+				dir := filepath.Join(source, selection)
+				if err := os.CopyFS(filepath.Join(root, selection), os.DirFS(dir)); err != nil {
+					t.Fatalf("install %s: %v", dir, err)
 				}
 			}
-			f.manager.pluginDirs = []string{filepath.Join(f.assets, "plugins")}
+			source := roots[0]
+			if tc.base != "" {
+				i := slices.IndexFunc(roots, func(root string) bool {
+					_, err := os.Stat(filepath.Join(root, tc.selection))
+					return !os.IsNotExist(err)
+				})
+				if i < 0 {
+					t.Skip("optional private catalog not installed")
+				}
+				install(roots[0], tc.base)
+				source = roots[i]
+			}
+			install(source, tc.selection)
+			f.manager.pluginDirs = []string{root}
 			packs := make(map[string]plugins.Pack)
 			for _, pack := range plugins.Discover(f.manager.pluginDirs, f.manager.pluginBounds) {
 				packs[pack.Selection()] = pack
 			}
 			owner := f.login("owner")
 			_, lobby := f.request(owner, "GET", "/lobby", "", http.StatusOK)
-			pack, ok := packs[selection]
+			pack, ok := packs[tc.selection]
 			if !ok {
 				t.Fatal("installed pack not discoverable")
 			}
 			counts := map[string]int{}
 			for _, unit := range pack.Units() {
-				if !unit.ReadOnly || unit.Artwork == nil || unit.ImageID != unit.ID || unit.Artwork.PluginID != tc.id || unit.Artwork.Version != pack.Version {
+				if !unit.ReadOnly || unit.Artwork == nil || unit.ImageID != unit.ID || unit.Artwork.PluginID != pack.ID || unit.Artwork.Version != pack.Version {
 					t.Fatalf("missing local token art for %s", unit.Name)
 				}
 				counts[unit.UnitType]++
 			}
 			wantMaps := 11
-			if tc.id == "builtin" {
+			if pack.ID == "builtin" {
 				wantMaps = 0
 			}
 			if counts["pc"] != tc.pcs || counts["npc"] != tc.npcs || len(pack.Statuses()) != tc.statuses || len(pack.Maps()) != wantMaps {
 				t.Fatalf("unexpected catalog: %v, %d statuses, %d maps", counts, len(pack.Statuses()), len(pack.Maps()))
 			}
-			duality := tc.id == "daggerheart" && pack.Version >= 9
+			duality := pack.ID == "daggerheart"
 			if presets := pack.DicePresets(); duality && (len(presets) != 1 || presets[0].ID != "duality") || !duality && len(presets) != 0 {
 				t.Fatalf("unexpected presets: %+v", presets)
 			}
-			if tc.id == "daggerheart" && pack.Version >= 7 {
-				for i, status := range pack.Statuses() {
-					if string(status.Value) != daggerheartDefaults[i] {
-						t.Fatalf("condition %d: got %q, want %q", i, status.Value, daggerheartDefaults[i])
-					}
+			colors := make(map[string]bool)
+			for i, status := range pack.Statuses() {
+				if duality && string(status.Value) != daggerheartDefaults[i] {
+					t.Fatalf("condition %d: got %q, want %q", i, status.Value, daggerheartDefaults[i])
 				}
+				color := strings.ToLower(status.Color)
+				if colors[color] {
+					t.Fatalf("duplicate color for %s: %s", status.Value, color)
+				}
+				colors[color] = true
 			}
-			visible := strings.Contains(lobby, `value="`+selection+`"`)
-			if pack.Version >= 3 {
-				colors := make(map[string]bool)
-				for _, status := range pack.Statuses() {
-					color := strings.ToLower(status.Color)
-					if colors[color] {
-						t.Fatalf("duplicate color for %s: %s", status.Value, color)
-					}
-					colors[color] = true
+			if tc.base != "" {
+				if _, ok := packs[tc.base]; !ok {
+					t.Fatalf("bundled base %s not discoverable", tc.base)
 				}
-			}
-			for _, other := range packs {
-				if other.ID != tc.id || other.Version <= pack.Version {
-					continue
-				}
-				if visible {
+				if strings.Contains(lobby, `value="`+tc.base+`"`) {
 					t.Fatal("superseded pack offered in lobby")
 				}
-				return
 			}
-			if !visible {
+			if !strings.Contains(lobby, `value="`+tc.selection+`"`) {
 				t.Fatal("latest pack missing from lobby")
 			}
-			response, _ := f.request(owner, "POST", "/sessions", url.Values{"name": {tc.id + tc.version}, "plugin": {selection}}.Encode(), http.StatusSeeOther)
+			response, _ := f.request(owner, "POST", "/sessions", url.Values{"name": {pack.ID}, "plugin": {tc.selection}}.Encode(), http.StatusSeeOther)
 			path := response.Header.Get("Location")
 			_, board := f.request(owner, "GET", path, "", http.StatusOK)
 			if strings.Contains(board, `id="dice-presets"`) != duality || strings.Contains(board, `id="dice-preset"`) {
@@ -137,7 +129,7 @@ func TestBundledFantasyTabletops(t *testing.T) {
 				t.Fatal("missing pack condition")
 			}
 			if wantMaps > 0 {
-				mapID := plugins.StableID(tc.id, "map", "forest")
+				mapID := plugins.StableID(pack.ID, "map", "forest")
 				f.request(owner, "POST", path+"map-library/"+mapID+"/load", "", http.StatusOK)
 				f.request(owner, "GET", path+"maps/images/"+mapID, "", http.StatusOK)
 			}
@@ -149,7 +141,7 @@ func TestBundledFantasyTabletops(t *testing.T) {
 				if key == "" {
 					continue
 				}
-				id := plugins.StableID(tc.id, "unit", key)
+				id := plugins.StableID(pack.ID, "unit", key)
 				f.request(owner, "POST", path+"unit?unitID="+id, "", http.StatusOK)
 				f.request(owner, "GET", path+"images/"+id, "", http.StatusOK)
 			}

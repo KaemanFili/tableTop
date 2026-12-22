@@ -21,7 +21,9 @@ flowchart TD
     Persistence["internal/app/persistence"]
     Model["internal/app/model"]
     Artwork["internal/artwork"]
-    Bundled["plugins — embedded content"]
+    Bundled["plugins — embedded Built-in v4 and portraits"]
+    Dice["internal/dice"]
+    Templates["templates"]
 
     Main --> Tables
     Main --> Handlers
@@ -34,14 +36,19 @@ flowchart TD
     Tables --> Plugins
     Tables --> Persistence
     Tables --> Model
+    Tables --> Templates
     Handlers --> Auth
     Handlers --> Persistence
     Handlers --> Model
     Handlers --> Artwork
+    Handlers --> Dice
+    Handlers --> Templates
     Auth --> Persistence
+    Auth --> Templates
     Plugins --> Persistence
     Plugins --> Model
     Plugins --> Artwork
+    Plugins --> Dice
     Plugins --> Bundled
     Persistence --> Model
     Model --> Bundled
@@ -56,6 +63,7 @@ or collection. A dashed arrow to an interface means the type implements it.
 ```mermaid
 classDiagram
     class TablesManager["tables.Manager"] {
+        +WarmPlugins()
         +RegisterRoutes()
     }
     class managedBoard {
@@ -122,7 +130,12 @@ classDiagram
         +Endpoint()
         +Scopes()
     }
+    class tokenProvider {
+        <<interface>>
+        +UserFromToken()
+    }
     class discordProvider
+    class oidcProvider
     class User {
         +ID
         +Name
@@ -164,6 +177,8 @@ classDiagram
 
     AuthManager o-- Provider : configured provider
     Provider <|.. discordProvider
+    Provider <|-- tokenProvider
+    tokenProvider <|.. oidcProvider
     Provider ..> User : returns account profile
     AuthManager o-- Access : admission checks
     Access <|.. AccessLibrary
@@ -208,7 +223,7 @@ flowchart LR
         Connections["socket_connection.go"]
         Positions["socket_positions.go"]
         BoardSocket["socket_board.go"]
-        Tools["pen.go, fog.go, ruler.go,<br/>presence.go, board.go,<br/>load_map.go, resize.go"]
+        Tools["pen.go, fog.go, ruler.go,<br/>presence.go, board.go, maps.go,<br/>load_map.go, resize.go"]
         WriterFile["socket_writer.go"]
         SocketFile -->|defines| SocketType
         Connections -->|connection methods| SocketType
@@ -252,6 +267,7 @@ in the same package currently lets them share the board lock.
 | Saved board data | [board.go](../internal/app/model/board.go) |
 | Unit and map libraries | [library.go](../internal/app/persistence/library.go), [maps.go](../internal/app/persistence/maps.go) |
 | Storage interfaces and MongoDB | [document_store.go](../internal/app/persistence/document_store.go), [mongo.go](../internal/app/persistence/mongo.go) |
+| Dice validation and rolls | [preset.go](../internal/dice/preset.go), [roller.go](../internal/dice/roller.go) |
 | Accounts and provider interface | [auth.go](../internal/auth/auth.go), [provider.go](../internal/auth/provider.go) |
 | Invitations and admission | [access.go](../internal/app/persistence/access.go) |
 

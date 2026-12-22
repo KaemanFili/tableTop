@@ -21,13 +21,13 @@ func newDiceFixture(t *testing.T) packFixture {
 
 func TestPluginWithoutDiceKeepsOriginalBinding(t *testing.T) {
 	packs := Discover(nil, Bounds{Metadata: 1 << 20, Content: 16 << 20})
-	if len(packs) != 1 || packs[0].Selection() != "builtin/1" {
-		t.Fatal("expected embedded built-in version 1")
+	if len(packs) != 1 || packs[0].Selection() != "builtin/4" {
+		t.Fatal("expected embedded built-in version 4")
 	}
-	// This version predates optional dice metadata and is pinned by existing tables.
-	const original = "13ba90b040306978d4d1e773e6820a4d16380c9cc939bdb7b8ed1a2453f0279f"
+	// Existing tables pin these exact bytes, including both portraits.
+	const original = "6fd7e9e104bec505333bb6935712a5c4e035794886eef6230f1e8d36a474d09d"
 	if got := packs[0].Binding().Fingerprint; got != original {
-		t.Fatalf("built-in version 1 fingerprint changed: %s", got)
+		t.Fatalf("built-in version 4 fingerprint changed: %s", got)
 	}
 	if len(packs[0].DicePresets()) != 0 {
 		t.Fatal("unexpected presets without a dice file")

@@ -8,7 +8,7 @@ import shutil
 import tempfile
 
 
-# The v8 importer preserves v1 Monster Core keys and prefixes every other
+# The v8 importer preserves bundled Monster Core keys and prefixes every other
 # NPC key with its source pack. Only apply this rule to that exact roster.
 V8_UNITS = '02847425309180c08c9a639d81af548df7f2904f6835b7354992f92d1b4fd314'
 EXPECTED = {'pc': 189, 'monster-core': 492, 'monster-core-2': 445, 'npc-core': 271}
@@ -21,7 +21,7 @@ def build(source, output):
     raw = (source / 'units.json').read_bytes()
     if hashlib.sha256(raw).hexdigest() != V8_UNITS:
         raise ValueError('Expected the reviewed Pathfinder v8 roster')
-    original = Path(__file__).resolve().parents[2] / 'plugins/pathfinder-2e/1/units.json'
+    original = Path(__file__).resolve().parents[2] / 'plugins/pathfinder-2e/7/units.json'
     original_keys = {u['key'] for u in json.loads(original.read_bytes()) if u['unitType'] == 'npc'}
     counts = Counter()
     units = []

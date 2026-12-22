@@ -1,6 +1,6 @@
 # Fantasy encounter tokens for Daggerheart
 
-This unofficial tableTop pack provides 77 tokens with reviewed v7 portraits for fantasy encounters. Choose a PC by class, or search for `T1`, `T2`, `T3`, or `T4` to find NPCs in a particular tier. For example, a river crossing might call for a Brasshook Tollkeeper (T1) or a Bridgechain Ogre (T2).
+This unofficial tableTop pack provides 77 tokens with reviewed portraits for fantasy encounters. Choose a PC by class, or search for `T1`, `T2`, `T3`, or `T4` to find NPCs in a particular tier. For example, a river crossing might call for a Brasshook Tollkeeper (T1) or a Bridgechain Ogre (T2).
 
 - **13 PCs:** generic fantasy class labels, from Assassin to Wizard.
 - **64 NPCs:** 16 original entries per tier, including combatants, bystanders, negotiators, and creatures. Tiers suggest the scale of an encounter, not a difficulty calculation. Token sizes are suggested board footprints, not official measurements.
@@ -9,7 +9,7 @@ This unofficial tableTop pack provides 77 tokens with reviewed v7 portraits for 
 
 [`9/units.json`](9/units.json) holds the roster and [`9/statuses.json`](9/statuses.json) defines the 16 markers. Markers do not apply rules. Use **Create copy** to rename or resize a token without changing the defaults.
 
-The [private v10 catalog](../../docs/plugins.md#expanded-local-catalogs) uses the same markers and has reviewed portraits for all 341 tokens. Existing v5 and v6 tables keep their [102 markers](5/statuses.json): 98 non-homebrew [Demiplane entries](https://app.demiplane.com/nexus/daggerheart/conditions), including source variants and playtest material, plus Frostbitten, Midnight Vine, Nauseated and Too Cute from the SRD.
+The [private v10 catalog](../../docs/plugins.md#expanded-local-catalogs) uses the same markers and has reviewed portraits for all 341 tokens.
 
 ## Duality Dice
 

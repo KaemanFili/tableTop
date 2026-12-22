@@ -13,10 +13,11 @@ TABLETOP_MONGODB_URI=mongodb://127.0.0.1:27017 \
 TABLETOP_MONGODB_DATABASE=tabletop go run .
 ```
 
-All [Compose deployments](../README.md#run-with-docker-compose) include a private
+All [Compose board deployments](../README.md#run-with-docker-compose) include a private
 `mongo:8.0` service at `mongodb://mongo:27017` by default. Each root Compose file
-uses its own project volumes and a database named `tabletop`. Start the separate
-production stack with:
+uses its own project volumes and a database named `tabletop`. After configuring
+[production sign-in](containers.md#start-the-app), start the separate production
+stack with:
 
 ```sh
 ./compose/compose.sh up --build -d
@@ -28,10 +29,14 @@ configuration directories use persistent named volumes. Stopping Compose retains
 these volumes.
 
 For the production stack, set `TABLETOP_MONGODB_URI` in `compose/.env` to use an
-external server. `TABLETOP_MONGODB_DATA_VOLUME` and `TABLETOP_MONGODB_CONFIG_VOLUME`
-override the production MongoDB volume names. The `./compose/compose.sh -dev`
-override uses separate MongoDB volumes and database `tabletop_dev`; set
-`TABLETOP_DEV_MONGODB_DATABASE` to override that database name.
+external server. The bundled service still starts and must pass its health check.
+`TABLETOP_MONGODB_DATA_VOLUME` and `TABLETOP_MONGODB_CONFIG_VOLUME` override the
+production volume names for the bundled service only.
+
+`./compose/compose.sh -dev` selects separate bundled MongoDB volumes and database
+`tabletop_dev` (override with `TABLETOP_DEV_MONGODB_DATABASE`). It **inherits the
+URI**, including an external server. To keep development on the bundled service,
+set `TABLETOP_MONGODB_URI=mongodb://mongo:27017` for the [development command](public-hosting.md#explicit-development-mode).
 
 Use one database per deployment/data directory. The app shares one connection
 pool, requires acknowledged writes, and bounds operation timeouts. A database
@@ -114,46 +119,60 @@ libraries from unfinished initialization. Failed session initialization remains
 owner-only with Retry and Delete controls. Sessions with imported plugin defaults
 or pending imports are unsupported. Create new plugin-bound tabletops instead.
 
-Backups also require every exact referenced installed plugin folder, including
-read-only operator mounts and older built-in versions retained across upgrades.
-The existing file backup scripts cover application data, not external plugins.
-See [plugin deployment](plugins.md) for the directory layout and retention rules.
+Back up the data directory, MongoDB and every exact referenced plugin version
+together. The scripts archive only the data directory. Keep separate copies of
+[required plugin folders](plugins.md#installation-and-retention), including older
+versions no longer in the default image and any read-only mounts.
 
-Back up MongoDB, the data directory, and required plugin folders together while
-the app is stopped.
-Existing file backup/restore scripts cover only the data directory. For the
-bundled database, make a separate compressed database archive:
+**These commands are for the authenticated `compose/` stack with named volumes
+and bundled MongoDB only.** The scripts do not target root Compose projects or
+`-dev`; the development override does not switch the maintenance volume. Match
+the original project, volume and database settings in `compose/.env` or exported
+variables. See [host-data and custom env file precautions](public-hosting.md#backups-and-restore).
 
-```sh
-./compose/compose.sh stop tabletop
-./compose/backup.sh backups/tabletop-files.tar.gz
-./compose/compose.sh exec -T mongo mongodump --archive --gzip > backups/tabletop-mongo.archive.gz
-./compose/compose.sh start tabletop
-```
-
-Choose new backup filenames each time. Restore both archives from the same
-backup into new, unused volumes. For the bundled service:
+Save live maps and choose new filenames. Run from the repository root with
+MongoDB running. Keep plugin folders unchanged while copying them separately.
+The commands stop on error and may leave the app stopped:
 
 ```sh
-./compose/compose.sh stop tabletop mongo
-export TABLETOP_DATA_VOLUME=tabletop-restored-data
-export TABLETOP_MONGODB_DATA_VOLUME=tabletop-restored-mongodb-data
-export TABLETOP_MONGODB_CONFIG_VOLUME=tabletop-restored-mongodb-config
-./compose/restore.sh backups/tabletop-files.tar.gz
-./compose/compose.sh up -d --wait mongo
-./compose/compose.sh exec -T mongo mongorestore --archive --gzip --stopOnError < backups/tabletop-mongo.archive.gz
-./compose/compose.sh up -d tabletop
+(
+  set -euC
+  umask 077
+  ./compose/compose.sh stop tabletop
+  ./compose/backup.sh backups/tabletop-files.tar.gz
+  ./compose/compose.sh exec -T mongo mongodump --archive --gzip > backups/tabletop-mongo.archive.gz
+  ./compose/compose.sh start tabletop
+)
 ```
 
-Finish both restores successfully before starting the app. Keep all three volume
-names in `compose/.env` afterward. Restoring only files leaves MongoDB at its
-current state and can disconnect map/unit documents from their artwork. For an
-external server, restore into a new database and update the app's URI and database
-settings before starting it.
+For recovery, use both archives from the same backup. Save live maps before
+stopping. Choose **new, unused** volume names and keep the original database name:
 
-Use the same database name as the backup. Filesystem quotas exclude MongoDB
-bytes; manage database capacity separately. Artwork is retained if a MongoDB
-create fails because a timeout can leave the database write's outcome uncertain.
+```sh
+(
+  set -eu
+  ./compose/compose.sh stop tabletop mongo
+  export TABLETOP_DATA_VOLUME=tabletop-restored-data
+  export TABLETOP_MONGODB_DATA_VOLUME=tabletop-restored-mongodb-data
+  export TABLETOP_MONGODB_CONFIG_VOLUME=tabletop-restored-mongodb-config
+  ./compose/restore.sh backups/tabletop-files.tar.gz
+  ./compose/compose.sh up -d --wait mongo
+  ./compose/compose.sh exec -T mongo mongorestore --archive --gzip --stopOnError < backups/tabletop-mongo.archive.gz
+)
+```
+
+Only after both restores succeed, persist the new volume names in `compose/.env` (the
+exports above are temporary), check for conflicting shell overrides and restore
+the required plugin folders. Then run `./compose/compose.sh up -d tabletop` with
+any original mount overrides. Keep the original volumes until recovery is verified.
+
+For an external server, use its own backup tools instead of `exec mongo`. Restore
+into a new database and set `TABLETOP_MONGODB_URI` and `TABLETOP_MONGODB_DATABASE`
+to match before starting the app with the corresponding file backup.
+
+The app’s file quotas exclude MongoDB bytes; manage database capacity separately.
+Artwork is retained if a MongoDB create fails because a timeout can leave the
+database write's outcome uncertain.
 
 The app rejects map and unit documents over 16 MiB of encoded BSON. Board limits
 are 500 tokens, 1,000 strokes, 5,000 fog marks, 64 rulers, and 50,000 points

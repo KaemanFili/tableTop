@@ -94,12 +94,14 @@ its action menu is open, to keep that menu anchored to the displayed position.
 
 ## Multiplayer delivery
 
-Each connection has its own writer. Position snapshots have a one-message queue
+The movement input socket echoes accepted updates directly to the sender.
+Each position or board-event subscription has its own writer. Position
+snapshots have a one-message queue
 that replaces an older unsent snapshot with the newest state. Drawing and board
 messages use a bounded ordered queue; a stalled client is disconnected rather
 than blocking all players or silently losing drawing batches. Initial board
 messages are captured in order under the board lock, then written outside it.
 
 Cached session requests validate plugin metadata outside the global sessions
-lock. Requested images and saved boards validate their own content, while board
-entry and full plugin validation still check the complete version.
+lock. Plugin portraits check the requested image's hash. Board entry,
+loading plugin maps and serving plugin map artwork check the complete version.

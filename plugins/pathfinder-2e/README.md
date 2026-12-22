@@ -14,7 +14,7 @@ The catalog does not reproduce Paizo artwork, descriptive text, rules, or stat b
 
 The [illustration tools](../../tools/portraits/README.md) use shared AI-generated paintings for portraits and eleven [environment maps](7/maps.json) at 40 pixels per square. All images are local to this pack.
 
-The second portrait review matched 505 of 507 bundled tokens. The other two keep their v5 portraits. In the [private v8 catalog](../../docs/plugins.md#expanded-local-catalogs), 1,933 of 8,150 tokens have reviewed matches and the rest keep their v6 art.
+The second portrait review matched 505 of 507 bundled tokens. The other two keep their previous portraits. The [private v9 catalog](../../docs/plugins.md#expanded-local-catalogs) includes 189 PC entries and 1,208 NPCs from Monster Core, Monster Core 2 and NPC Core.
 
 ## Data sources
 

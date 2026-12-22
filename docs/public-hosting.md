@@ -1,20 +1,19 @@
 # Public hosting and server access
 
-Keep the unauthenticated board private. For [Discord](setup-discord.md), forward
-HTTPS traffic to `127.0.0.1:18080` on the Docker host or the port selected by
-`TABLETOP_PORT`. Preserve the public `Host` and browser `Origin`, set
-`X-Forwarded-Proto: https` and enable WebSocket upgrades.
+Keep the unauthenticated board private. Forward HTTPS traffic only to an
+authenticated backend. The [production stack](containers.md#start-the-app)
+publishes `127.0.0.1:18080` on the Docker host. The root [Discord stack](setup-discord.md)
+uses the same default but accepts a different `TABLETOP_PORT`. Preserve the
+public `Host` and browser `Origin`, set `X-Forwarded-Proto: https` and enable
+WebSocket upgrades.
 
-For [Keycloak](setup-keycloak.md), replace the local URLs and certificates before
-publishing through a tunnel or reverse proxy. Configure public HTTPS
-addresses for both the board and Keycloak, a matching Keycloak hostname and OIDC
-issuer, exact client callback/logout URLs, and the board's allowed WebSocket
-origins. Both browsers and the app must reach and trust the issuer. Set the
-proxy's upstream TLS trust and routing correctly; do not disable certificate
-verification. Existing realms need their saved client URLs updated explicitly.
-For a production service, use Keycloak production mode and a supported external
-database, not the example's `start-dev` setup; the [standalone broker configuration](containers.md#standalone-keycloak)
-is one provided option. Restrict administrative routes as described below.
+Do not publish the [local Keycloak demo](setup-keycloak.md). Use a production
+issuer such as the [standalone broker](containers.md#standalone-keycloak) with
+the production app. Configure public HTTPS addresses for both, a matching
+Keycloak hostname and OIDC issuer, exact client callback/logout URLs, and the
+board's allowed WebSocket origins. Both browsers and the app must reach and
+trust the issuer. Do not disable TLS verification. Update saved client URLs in
+existing realms and [restrict administrative routes](#keycloak-proxy).
 
 ## Server access and invitations
 
@@ -31,7 +30,7 @@ Each generated invitation link admits one new account and expires after
 seven days. Share it privately. Only its hash is persisted, so the link is shown
 once. Admins can revoke pending invitations. Admitted players are stored in
 `access.json` in the active data directory and can return without another
-invitation. Default Compose stores it at `/app/data/access.json` in the app's
+invitation. Production Compose stores it at `/app/data/access.json` in the app's
 named volume; the repository-root `data/` is used only for a host process started
 there or the host-data override. See
 [deployment storage locations](containers.md#persistent-data).
@@ -42,27 +41,34 @@ join code to join it. The server supports up to 256 admitted accounts and
 
 ## Explicit development mode
 
-With authentication and WebSocket origin variables unset, `go run .` or `./main`
-serves the unauthenticated board on `127.0.0.1:18080` only. `go run . -dev` or `./main -dev`
-forces that board even with authentication configured and listens on all
-interfaces. Keep it private; never route it through a public tunnel.
+**Stop all public forwarding to the board before switching to development.**
+This includes host proxies and any [running tunnel connector](#cloudflare-tunnel-vtt).
+The wrapper rejects `-dev -tunnel` but does not stop an existing connector.
+Anyone who can reach the unauthenticated board can opt into GM mode with `?gm=true`.
 
-Docker Compose itself cannot accept custom flags. The repository wrapper accepts
-`-dev` and loads the development override, passing `-dev` to the app:
+- **Host:** With authentication and WebSocket origin variables unset, `go run .`
+  or `./main` listens only on `127.0.0.1:18080`. Adding `-dev` forces the
+  unauthenticated board on **all interfaces**, without isolating `data/` or
+  changing MongoDB settings.
+- **Docker:** Root `docker compose up` already passes `-dev` inside the container.
+  Both that stack and the wrapper below publish only on host loopback.
+
+The wrapper uses the **same Compose project** as production. Save live maps
+before switching. `-dev` cannot be combined with `-host-data`. It selects
+separate app and bundled MongoDB volumes but inherits any [external MongoDB URI](mongodb.md).
+To use the bundled database:
 
 ```sh
-./compose/compose.sh -dev up --build -d
+TABLETOP_MONGODB_URI=mongodb://mongo:27017 ./compose/compose.sh -dev up --build -d
 ./compose/compose.sh -dev logs -f tabletop
 ./compose/compose.sh -dev down
 ```
 
-This mode runs the unauthenticated development board with `?gm=true`. It uses a
-separate volume, omits OAuth settings/secret mounts, and ignores
+The `-dev` override omits the OAuth secret mount. Development mode ignores
 `TABLETOP_WEBSOCKET_ALLOWED_ORIGINS`. Present Origin headers must be valid HTTP(S)
 origins matching the request host/effective port; missing Origin remains allowed.
-Use normal `./compose/compose.sh up -d` to return to authenticated operation, with
-complete OAuth and HTTPS-origin configuration. For real local sign-in use the
-[Keycloak demo](setup-keycloak.md) instead.
+Restart with the original production settings and verify sign-in before resuming
+public forwarding. For real local sign-in use the [Keycloak demo](setup-keycloak.md).
 
 ## Network and resource limits
 
@@ -203,11 +209,22 @@ files are preserved. These bounds complement the [disk quota](containers.md#stor
 
 ## Backups and restore
 
-The file backup below covers artwork and local settings. Map/unit documents and
-status definitions live in MongoDB and require a separate database backup; see
-[MongoDB backup and restore](mongodb.md#initialization-backups-and-limits).
+**For a full backup, follow the [paired backup and restore procedure](mongodb.md#initialization-backups-and-limits).**
+Save live maps first. Keep the app data, MongoDB archive and exact plugin versions
+together. A file backup alone cannot restore saved maps, units or status additions.
 
-Back up the default app volume:
+`compose/backup.sh` and `compose/restore.sh` target the authenticated `compose/`
+stack, **not** the root stacks or `-dev`. Check the [active data mount](containers.md#persistent-data)
+and match the production project, volumes and database settings using `compose/.env`
+or exported variables. The scripts don’t pass a custom `--env-file`. For a root
+stack, stop the app and back up that project’s app volume, `mongo` database and
+referenced plugin versions separately.
+
+For `-host-data`, export `TABLETOP_HOST_DATA=1` and the original `TABLETOP_UID`
+and `TABLETOP_GID` **before** running either script. This selects the host bind
+mount instead of a named volume. Restore requires an empty target directory.
+
+To archive **only** the configured app data (including artwork and membership):
 
 ```sh
 ./compose/backup.sh
@@ -220,42 +237,15 @@ default to `backups/` with private file permissions. Run one backup at a time;
 copy successful archives to another machine or storage service. These tools
 require Docker and gzip; restore validation also requires Python 3.
 
-Restore a matching file and MongoDB backup into **new volumes**, retaining the
-original volumes. For the bundled MongoDB service:
-
-```sh
-./compose/compose.sh stop tabletop mongo
-export TABLETOP_DATA_VOLUME=tabletop-restored-data
-export TABLETOP_MONGODB_DATA_VOLUME=tabletop-restored-mongodb-data
-export TABLETOP_MONGODB_CONFIG_VOLUME=tabletop-restored-mongodb-config
-./compose/restore.sh backups/tabletop-YOUR-BACKUP.tar.gz
-./compose/compose.sh up -d --wait mongo
-./compose/compose.sh exec -T mongo mongorestore --archive --gzip --stopOnError < backups/tabletop-YOUR-BACKUP.archive.gz
-./compose/compose.sh up -d tabletop
-```
-
-Choose unused volume names and keep the database name used by the backup. Finish
-both restores successfully before starting the app. Restoring only the files
-would pair older artwork and session membership with the current database's
-map/unit documents. See [paired backup instructions](mongodb.md#initialization-backups-and-limits).
-For an external MongoDB server, restore into a new database and configure
-`TABLETOP_MONGODB_URI` and `TABLETOP_MONGODB_DATABASE` before starting the app.
-
-Save live board state before stopping. The app must be stopped and the file
-restore target empty. File restore validates archive paths and refuses links or
-special files. It creates a stopped app container to initialize volume ownership
-before extracting the archive. Keep all selected volume names in `compose/.env`
-afterward. A restore requires signing in again. Verify admitted membership,
-saved maps, status definitions, and artwork.
-
-For the host-data override, export `TABLETOP_HOST_DATA=1`, `TABLETOP_UID`, and
-`TABLETOP_GID` before using the wrapper or backup scripts; the helper uses the
-same bind mount. Restore still requires an empty host data directory.
-Development and host-data modes cannot be combined.
+Restore into empty storage with the app stopped. File restore validates archive
+paths and refuses links or special files. It creates a stopped app container to
+initialize volume ownership before extracting the archive. Start the app only
+after restoring the matching database and plugin versions too. Sign in again
+and verify admitted membership, saved maps, status definitions and artwork.
 
 ### Broker recovery
 
-Neither backup above covers Keycloak. Before upgrading, retain its image
+App and MongoDB backups do not cover Keycloak. Before upgrading, retain its image
 versions, Compose file, DNS/proxy settings, provider extensions, broker.env,
 secret files and app client configuration securely. Back up PostgreSQL
 separately; a realm export alone isn't a database backup. Example with the

@@ -7,25 +7,22 @@ from pathlib import Path
 from review import ROOT, VERSIONS
 
 
-def gallery(drafts, previous=None):
+def gallery(drafts, previous=None, *, root=ROOT):
     rows = []
     for system, versions in VERSIONS.items():
         for version in versions:
-            edition = version + (2 if version in (5, 6) else 1)
-            report = Path(system) / f'{edition}-review.json'
+            report = Path(system) / f'{version}-review.json'
             if not (drafts / report).is_file():
                 continue
             prior = {}
             if previous:
                 baseline = previous / report
-                if not baseline.is_file():
-                    baseline = previous / system / f'{version}-review.json'
                 if baseline.is_file():
                     prior = {item['key']: item['master'] for item in json.loads(
                         baseline.read_text(encoding='utf-8'))}
             for item in json.loads((drafts / report).read_text(encoding='utf-8')):
-                old = ROOT / system / str(version) / item['image']
-                new = Path(system) / str(edition) / item['image']
+                new = Path(system) / str(version) / item['image']
+                old = root / new
                 if not old.is_file() or not (drafts / new).is_file():
                     raise FileNotFoundError(new)
                 status = ('Pending' if not item['master'] else
@@ -36,7 +33,7 @@ def gallery(drafts, previous=None):
                     original = Path('originals') / system / str(version) / item['image']
                     (drafts / original).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(old, drafts / original)
-                rows.append([f'{system} v{edition}', item['name'], status,
+                rows.append([f'{system} v{version}', item['name'], status,
                              original.as_posix(), new.as_posix()])
     if not rows:
         raise ValueError('No staged reports found')
@@ -96,5 +93,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('drafts', type=Path)
     parser.add_argument('--previous', type=Path)
+    parser.add_argument('--source', type=Path, default=ROOT, help='Same input root as review.py')
     args = parser.parse_args()
-    gallery(args.drafts, args.previous)
+    gallery(args.drafts, args.previous, root=args.source)

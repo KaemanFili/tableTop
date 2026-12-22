@@ -35,66 +35,35 @@ The [D&D follow-up](dnd-portrait-review.jpg) brought D&D coverage to all 3,617 e
 
 ## Expanded local catalogs
 
-For private play, `tools/catalogs/build.py` builds either expanded pack from a
-local file without importing published illustrations, prose or stat blocks.
-The default **v6** extends the painted v5 roster. **v8** keeps the v6 roster
-and updates portraits for all 341 Daggerheart tokens and 1,933 of 8,150
-Pathfinder tokens. Unmatched entries keep their v6 art. Daggerheart v8 uses
-the same 16 markers as v7 instead of the 102 in v5 and v6.
+These optional catalogs replace the bundled rosters for new tables. The
+builder uses local source files and private portrait assignments, not published
+illustrations, prose or stat blocks.
 
-- **Daggerheart v6/v8:** 341 tokens. Adds all 264 adversary names in the
+- **Daggerheart v10:** 341 tokens, 16 markers and Duality Dice. Adds all 264 adversary names in the
   [SRD 2.0 PDF](https://www.daggerheart.com/wp-content/uploads/2026/08/DH_SRD_2_2026_08_25.pdf)
   to the original 64 NPCs and 13 classes. Search `T1`–`T4` for tiers. The added
   tokens default to Medium; resize them as needed. The importer cross-checks
   the index against the headings on pages 97–158.
-- **Pathfinder 2e Remaster v6/v8:** 8,150 tokens from the pinned
+- **Pathfinder 2e Remaster v9:** 1,397 tokens from the pinned
   [Foundry PF2e archive](https://codeload.github.com/foundryvtt/pf2e/tar.gz/0cf240e8178cf06afbbe57c2814a76982578be81).
-  Includes 6,567 NPCs, 29 class templates, 160 pregenerated characters, five
-  familiars, 1,264 hazards, 103 vehicles and 22 armies. This includes older
-  second-edition material and adventure-specific variants, not just Remaster
-  books. Hazards, vehicles, armies and familiars appear under NPCs. Adventure
-  names and search results may contain spoilers.
+  The 189 PCs include 29 class templates and 160 pregenerated characters.
+  The 1,208 NPCs come from Monster Core (492), Monster Core 2 (445) and NPC Core
+  (271), including variants. Hazards, vehicles and adventure rosters are excluded.
 
 Install the [renderer dependencies](../tools/portraits/README.md) and, for
-Daggerheart, Poppler's `pdftotext`. To build **v8**, supply the corresponding
-private portrait assignments file (required). Run either command from the
-repository root, substituting your local paths:
+Daggerheart, Poppler's `pdftotext`. Supply your own assignments file for each
+system. Keep the assignments and output outside the repository. For example:
 
 ```sh
-python3 tools/catalogs/build.py daggerheart /path/to/DH_SRD_2_2026_08_25.pdf --version 8 --private /path/to/assignments.json
-python3 tools/catalogs/build.py pathfinder-2e /path/to/pf2e.tar.gz --version 8 --private /path/to/assignments.json
+python3 tools/catalogs/build.py daggerheart /path/to/DH_SRD_2_2026_08_25.pdf \
+  --private /path/to/daggerheart-private.json --output /path/to/private-plugins
+python3 tools/catalogs/build.py pathfinder-2e /path/to/pf2e.tar.gz \
+  --private /path/to/pathfinder-2e-private.json --output /path/to/private-plugins
 ```
 
-For **Daggerheart v10**, add the bundled Duality preset to the reviewed private
-v8 roster. This creates a separate, complete version without changing v8:
-
-```sh
-python3 tools/catalogs/daggerheart_dice.py /path/to/daggerheart/8 --output /path/to/private-plugins
-```
-
-For a smaller private **Pathfinder v9**, build from the reviewed v8 directory:
-
-```sh
-python3 tools/catalogs/pathfinder_core.py /path/to/pathfinder-2e/8 --output /path/to/private-plugins
-```
-
-This retains all 189 PC entries, 43 conditions and 11 maps. The NPC picker
-contains only the three source packs: Monster Core (492), Monster Core 2 (445)
-and NPC Core (271), including variants. It omits hazards, vehicles, armies,
-familiars and adventure rosters. Byte-identical portraits share one image file.
-The smaller pack is independent of v8 at runtime. Keep v8 for tables pinned to it;
-installed versions still consume disk space and undergo startup validation.
-
-Refresh the lobby and select the plugin. Only the newest installed version is
-available for new tables. Bundled Daggerheart v9 supersedes private v8, so install
-v10 to retain the expanded roster for new tables. To build v6, omit both flags;
-for older releases use `--version 2` or `--version 4` without `--private`.
-The builder writes `plugins/<id>/<version>/` and refuses to overwrite an
-existing version. Back up the exact folders required by existing sessions.
-Keep assignments outside the repository. Private v2, v4, v6, v8, Pathfinder v9 and Daggerheart v10 folders
-are excluded from Git and Docker builds. For private Compose use, build with `--output /path/to/private-plugins`
-and mount that directory as an additional root as described below. Do not install
-the same version twice.
+Each command writes just the current release under `<output>/<id>/<version>/`
+and refuses to overwrite it. No previous pack is required. Mount the output
+as an [additional plugin root](#installation-and-retention).
 
 Open source and noncommercial use do not by themselves grant redistribution
 rights. The [Darrington Press license](https://darringtonpress.com/license/)
@@ -199,13 +168,19 @@ count caps; existing board and status limits apply.
 
 ## Installation and retention
 
-For a clean deployment with private catalogs, set the Compose service's
-`build.target` to `current-catalogs`. This image contains only Built-in v4 and
-D&D v5. On a fresh installation, mount a private root with `daggerheart/10/` and
-`pathfinder-2e/9/` for the other two packs. The default `bundled` image keeps
-older bundled releases for compatibility. Before switching, check every saved
-session binding and retain any directories it needs. Store unused releases
-outside discovery roots so they do not add startup work.
+The repository and default `bundled` Docker image ship one release per game:
+Built-in v4, D&D v5, Daggerheart v9 and Pathfinder v7. For private catalogs,
+set the Compose service's `build.target` to `current-catalogs`. That image ships
+only Built-in and D&D; mount `daggerheart/10/` and `pathfinder-2e/9/` from a
+private root. Custom releases also need a mount; Docker doesn't copy arbitrary
+folders from your checkout.
+
+**Before upgrading**, check `pluginBinding` in `data/sessions.json` or the
+private board's `data/plugin-binding.json`, and check saved artwork references.
+Keep any required older release intact in a separate plugin root. For example,
+a tabletop bound to D&D v4 still needs `dnd-5e/4/` from your previous install
+or backup. A new release doesn't migrate existing tables. Move unreferenced
+versions outside discovery roots to avoid loading them on startup.
 
 Install a complete version directory before exposing it to the app. The manifest
 identity must match its folders. Different versions coexist; duplicate exact

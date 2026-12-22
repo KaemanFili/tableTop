@@ -1,11 +1,14 @@
 # Sign-in providers and tabletop sessions
 
-With no authentication settings, `go run .` or `./main` starts a board without
-sign-in on `127.0.0.1:18080`. Setting any provider, OAuth, OIDC, admin ID or
-WebSocket origin variable (even to an empty value) selects authenticated startup.
-Invalid providers, incomplete configuration or failed discovery stop startup
-rather than falling back to the private board. Explicit [private `-dev`](public-hosting.md#explicit-development-mode)
-overrides these settings.
+With authentication and WebSocket origin variables unset, `go run .` or `./main`
+starts a board without sign-in on `127.0.0.1:18080`. Setting any provider, OAuth,
+OIDC, admin ID or WebSocket origin variable (even to an empty value) selects
+authenticated startup. Invalid providers, incomplete configuration or failed
+discovery stop startup rather than falling back to the private board.
+
+On the host, authenticated mode and explicit [`-dev`](public-hosting.md#explicit-development-mode)
+both listen on **all interfaces** (`:18080`). Restrict access to the backend.
+`-dev` bypasses sign-in and the origin allowlist, not the data or MongoDB settings.
 
 `/login` offers one provider: Discord if omitted, or OpenID Connect (OIDC)
 with `TABLETOP_AUTH_PROVIDER=oidc`.

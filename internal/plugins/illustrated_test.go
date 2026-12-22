@@ -1,36 +1,49 @@
 package plugins
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"image/jpeg"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 )
 
 func TestIllustratedEditions(t *testing.T) {
-	root := filepath.Join("..", "..", "plugins")
+	roots := Directories(filepath.Join("..", ".."))
 	for _, tc := range []struct {
-		id, previous, version string
-		painted               bool
+		selection, base         string
+		units, files, portraits int
 	}{
-		{"builtin", "1", "2", false}, {"dnd-5e", "1", "2", false},
-		{"daggerheart", "1", "3", false}, {"pathfinder-2e", "1", "3", false},
-		{"daggerheart", "2", "4", false}, {"pathfinder-2e", "2", "4", false},
-		{"builtin", "2", "3", true}, {"dnd-5e", "2", "3", true},
-		{"daggerheart", "3", "5", true}, {"pathfinder-2e", "3", "5", true},
-		{"daggerheart", "4", "6", true}, {"pathfinder-2e", "4", "6", true},
+		// Related variants can share a painting. The private Pathfinder pack
+		// also deduplicates the files themselves.
+		{"builtin/4", "", 2, 2, 2},
+		{"dnd-5e/5", "", 3617, 3617, 2433},
+		{"daggerheart/9", "", 77, 77, 77},
+		{"pathfinder-2e/7", "", 507, 507, 435},
+		{"daggerheart/10", "daggerheart/9", 341, 341, 321},
+		{"pathfinder-2e/9", "pathfinder-2e/7", 1397, 1196, 1196},
 	} {
-		t.Run(tc.id+"/"+tc.version, func(t *testing.T) {
-			dir := filepath.Join(root, tc.id, tc.version)
-			private := tc.version == "4" || tc.version == "6"
-			if _, err := os.Stat(dir); private && os.IsNotExist(err) {
-				t.Skip("optional private catalog not installed")
+		t.Run(tc.selection, func(t *testing.T) {
+			source := roots[0]
+			if tc.base != "" {
+				i := slices.IndexFunc(roots, func(root string) bool {
+					_, err := os.Stat(filepath.Join(root, tc.selection))
+					return !os.IsNotExist(err)
+				})
+				if i < 0 {
+					t.Skip("optional private catalog not installed")
+				}
+				source = roots[i]
 			}
-			read := func(version, file string, dest any) {
+			dir := filepath.Join(source, tc.selection)
+			read := func(dir, file string, dest any) {
 				t.Helper()
-				data, err := os.ReadFile(filepath.Join(root, tc.id, version, file))
+				data, err := os.ReadFile(filepath.Join(dir, file))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -38,33 +51,21 @@ func TestIllustratedEditions(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			var units, before []unitEntry
-			read(tc.version, "units.json", &units)
-			previousDir := filepath.Join(root, tc.id, tc.previous)
-			if _, err := os.Stat(previousDir); !private || !os.IsNotExist(err) {
-				if tc.painted {
-					for _, file := range []string{"statuses.json", "maps.json"} {
-						var old, current any
-						read(tc.previous, file, &old)
-						read(tc.version, file, &current)
-						if !reflect.DeepEqual(old, current) {
-							t.Fatalf("changed %s", file)
-						}
-					}
-				}
-				read(tc.previous, "units.json", &before)
-				if len(before) != len(units) {
-					t.Fatal("changed roster size")
-				}
-				for i, u := range units {
-					old := before[i]
-					if old.Key != u.Key || old.Name != u.Name || old.Size != u.Size || old.UnitType != u.UnitType {
-						t.Fatalf("changed roster entry %q", old.Key)
-					}
-				}
+			var units []unitEntry
+			read(dir, "units.json", &units)
+			if len(units) != tc.units {
+				t.Fatalf("got %d units, want %d", len(units), tc.units)
 			}
-			seen := make(map[[32]byte]string)
-			for i, u := range units {
+			byKey := make(map[string]unitEntry)
+			names := make(map[string]bool)
+			files := make(map[string]bool)
+			portraits := make(map[[32]byte]bool)
+			for _, u := range units {
+				name := strings.ToLower(u.Name)
+				if u.Key == "" || name == "" || byKey[u.Key].Key != "" || names[name] {
+					t.Fatalf("missing or duplicate roster key or name: %q, %q", u.Key, u.Name)
+				}
+				byKey[u.Key], names[name] = u, true
 				if !filepath.IsLocal(u.Image) || filepath.Dir(u.Image) != "images" {
 					t.Fatalf("missing local portrait: %s", u.Key)
 				}
@@ -72,20 +73,32 @@ func TestIllustratedEditions(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				hash := sha256.Sum256(data)
-				if tc.painted && before != nil {
-					old, err := os.ReadFile(filepath.Join(previousDir, before[i].Image))
-					if err != nil {
-						t.Fatal(err)
-					}
-					if sha256.Sum256(old) == hash {
-						t.Fatalf("unchanged portrait: %s", u.Key)
+				cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+				if err != nil || cfg.Width != 224 || cfg.Height != 224 {
+					t.Fatalf("expected a 224x224 JPEG portrait for %s, got %dx%d: %v", u.Key, cfg.Width, cfg.Height, err)
+				}
+				files[u.Image], portraits[sha256.Sum256(data)] = true, true
+			}
+			if len(files) != tc.files || len(portraits) != tc.portraits {
+				t.Fatalf("got %d files and %d distinct portraits, want %d and %d", len(files), len(portraits), tc.files, tc.portraits)
+			}
+			if tc.base != "" {
+				base := filepath.Join(roots[0], tc.base)
+				var bundled []unitEntry
+				read(base, "units.json", &bundled)
+				for _, u := range bundled {
+					if got, ok := byKey[u.Key]; !ok || got.Name != u.Name || got.Size != u.Size || got.UnitType != u.UnitType {
+						t.Fatalf("missing or changed bundled roster entry %q", u.Key)
 					}
 				}
-				if other, ok := seen[hash]; ok {
-					t.Fatalf("shared portrait: %s and %s", other, u.Key)
+				for _, file := range []string{"statuses.json", "maps.json"} {
+					var want, got any
+					read(base, file, &want)
+					read(dir, file, &got)
+					if !reflect.DeepEqual(want, got) {
+						t.Fatalf("private catalog changed %s", file)
+					}
 				}
-				seen[hash] = u.Key
 			}
 		})
 	}

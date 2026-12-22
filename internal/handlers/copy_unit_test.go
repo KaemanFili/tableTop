@@ -22,22 +22,14 @@ func defaultUnitHandler(t *testing.T) (*http.ServeMux, *persistence.UnitLibrary,
 	if err != nil {
 		t.Fatal(err)
 	}
-	packs := plugins.Discover(plugins.Directories(testAssetRoot(t)), plugins.Bounds{Metadata: 1 << 20, Content: 16 << 20})
-	var defaults *plugins.Pack
-	for _, p := range packs {
-		if p.ID == "builtin" && p.Version == 1 {
-			copy := p
-			defaults = &copy
-			break
-		}
-	}
-	if defaults == nil {
+	packs := plugins.Discover(nil, plugins.Bounds{Metadata: 1 << 20, Content: 16 << 20})
+	if len(packs) != 1 || packs[0].Selection() != "builtin/4" {
 		t.Fatal("built-in plugin unavailable")
 	}
-	library.SetDefaults(defaults)
+	library.SetDefaults(packs[0])
 	source, ok := library.UnitByID(plugins.StableID("builtin", "unit", "knight"))
-	if !ok {
-		t.Fatal("default knight missing")
+	if !ok || source.Artwork == nil {
+		t.Fatal("illustrated default knight missing")
 	}
 	state := model.NewState()
 	mux := http.NewServeMux()
@@ -65,6 +57,9 @@ func TestUnitCopyFormKeepsChosenMetadataAndOriginalImage(t *testing.T) {
 		if unit.Name == "Owned knight" {
 			if unit.ReadOnly || unit.Source == nil || unit.ImageID != source.ImageID || unit.UnitType != "npc" || unit.Size != model.SizeLarge {
 				t.Fatal("copy lost ownership, image, or chosen metadata")
+			}
+			if unit.Artwork == nil || *unit.Artwork != *source.Artwork {
+				t.Fatal("copy lost plugin artwork reference")
 			}
 			return
 		}

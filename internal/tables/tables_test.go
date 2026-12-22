@@ -59,7 +59,7 @@ type testSession struct{ path, id string }
 
 func (f tableTestFixture) createSession(t *testing.T, client *http.Client, name string) testSession {
 	t.Helper()
-	response, _ := f.request(client, "POST", "/sessions", url.Values{"name": {name}, "plugin": {"builtin/1"}}.Encode(), http.StatusSeeOther)
+	response, _ := f.request(client, "POST", "/sessions", url.Values{"name": {name}, "plugin": {bundled.BuiltinPath()}}.Encode(), http.StatusSeeOther)
 	path := response.Header.Get("Location")
 	return testSession{path, strings.Split(path, "/")[2]}
 }
@@ -114,16 +114,17 @@ func TestSessionTokensAndArtworkAreIsolated(t *testing.T) {
 	f := newTableTestFixture(t)
 	owner := f.login("owner")
 	first, second := f.createSession(t, owner, "First"), f.createSession(t, owner, "Second")
-	f.request(owner, "POST", first.path+"unit?unitID="+plugins.StableID("builtin", "unit", "knight")+"", "", http.StatusOK)
+	knight := plugins.StableID("builtin", "unit", "knight")
+	f.request(owner, "POST", first.path+"unit?unitID="+knight, "", http.StatusOK)
 	_, firstUnits := f.request(owner, "GET", first.path+"loadExistingUnits", "", http.StatusOK)
 	_, secondUnits := f.request(owner, "GET", second.path+"loadExistingUnits", "", http.StatusOK)
 	if !strings.Contains(firstUnits, `class="unit"`) || strings.Contains(secondUnits, `class="unit"`) {
 		t.Fatal("tokens crossed session boundaries")
 	}
-	if !strings.Contains(firstUnits, `src="`+first.path+`images/knight"`) {
+	if !strings.Contains(firstUnits, `src="`+first.path+`images/`+knight+`"`) {
 		t.Fatal("token artwork is not scoped to its session")
 	}
-	f.request(owner, "GET", first.path+"images/knight", "", http.StatusOK)
+	f.request(owner, "GET", first.path+"images/"+knight, "", http.StatusOK)
 }
 
 func TestDiceBroadcastsStayWithinSession(t *testing.T) {
@@ -218,11 +219,8 @@ func newTableTestFixtureWithOriginPolicy(t *testing.T, policy handlers.OriginPol
 	if err != nil {
 		t.Fatal(err)
 	}
-	pluginRoot := t.TempDir()
-	if err := os.CopyFS(pluginRoot, bundled.Builtin); err != nil {
-		t.Fatal(err)
-	}
-	tables.pluginDirs = []string{pluginRoot}
+	// Use only the embedded pack unless a test installs additional versions.
+	tables.pluginDirs = nil
 	var enrollment auth.Access
 	if len(access) > 0 {
 		enrollment = access[0]
@@ -434,7 +432,7 @@ func TestAdminCanDeleteAnyTabletopFromLobby(t *testing.T) {
 	f := newTableTestFixture(t, access)
 	owner, admin := f.login("owner"), f.login("admin")
 	active := f.createSession(t, owner, "Active")
-	pending, err := f.manager.library.CreateBound("Pending", "owner", model.PluginBinding{PluginID: "builtin", Version: 1, Fingerprint: strings.Repeat("a", 64)})
+	pending, err := f.manager.library.CreateBound("Pending", "owner", model.PluginBinding{PluginID: "builtin", Version: bundled.BuiltinVersion, Fingerprint: strings.Repeat("a", 64)})
 	if err != nil {
 		t.Fatal(err)
 	}

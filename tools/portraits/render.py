@@ -1,4 +1,4 @@
-"""Render original token art, or publish illustrated editions of the shipped packs."""
+"""Rebuild the bundled packs from their current rosters and original art masters."""
 import argparse
 from concurrent.futures import ProcessPoolExecutor
 import hashlib
@@ -18,12 +18,12 @@ import arcana
 import beasts
 import monsters
 import people
+from review import ROOT as PLUGINS, VERSIONS, release, stage
 from subjects import FAMILY, classify, palette, tint
 
 HERE = Path(__file__).resolve().parent
-PLUGINS = HERE.parents[1] / 'plugins'
 ARTISTS = dict(people=people, monsters=monsters, beasts=beasts, arcana=arcana)
-EDITIONS = {'builtin': 3, 'dnd-5e': 3, 'daggerheart': 5, 'pathfinder-2e': 5}
+EDITIONS = {system: versions[0] for system, versions in VERSIONS.items()}
 SIZE = 224
 
 
@@ -102,7 +102,7 @@ def illustrate(system, units, folder, traits=None, *, painted=True):
     else:
         artist, maps = portrait, HERE/'maps'
     (folder/'images').mkdir()
-    base = PLUGINS/system/'1'
+    base = PLUGINS/system/str(EDITIONS[system])
     shutil.copyfile(base/'maps.json', folder/'maps.json')
     if json.loads((base/'maps.json').read_text()):
         shutil.copytree(maps, folder/'maps', ignore=shutil.ignore_patterns('*.prompt'))
@@ -115,23 +115,30 @@ def illustrate(system, units, folder, traits=None, *, painted=True):
     (folder/'units.json').write_text(json.dumps(units, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
 
 
-def publish(system, output):
-    base = PLUGINS/system/'1'
-    dest = output/system/str(EDITIONS[system])
+def publish(system, output, *, painted_only=False):
+    version = EDITIONS[system]
+    relative = Path(system) / str(version)
+    base = PLUGINS / relative
+    dest = output / relative
     if dest.exists():
         raise FileExistsError(f'Refusing to overwrite a pinned plugin: {dest}')
-    units = json.loads((base/'units.json').read_text())
-    manifest = json.loads((base/'plugin.json').read_text())
-    contents = 'and conditions' if system == 'builtin' else 'with conditions and 11 encounter maps'
-    manifest.update(version=EDITIONS[system], description=f'{len(units):,} painted tokens {contents}.')
+    units = json.loads((base / 'units.json').read_bytes())
+    manifest = json.loads((base / 'plugin.json').read_bytes())
+    manifest['description'] = f'Automatic portrait draft: {len(units):,} tokens.'
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent, prefix='.painting-') as tmp:
-        folder = Path(tmp)
+        root = Path(tmp)
+        folder = root / relative
+        folder.mkdir(parents=True)
         illustrate(system, units, folder)
-        statuses = HERE.parent/'catalogs'/'statuses'/f'{system}.json'
-        shutil.copyfile(statuses if statuses.exists() else base/'statuses.json', folder/'statuses.json')
-        (folder/'plugin.json').write_text(json.dumps(manifest, indent=2)+'\n')
-        folder.chmod(0o755)
+        for key in ('statuses', 'dice'):
+            if key in manifest:
+                shutil.copyfile(base / manifest[key], folder / manifest[key])
+        (folder / 'plugin.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+        if not painted_only:
+            stage(system, version, root / 'review', root=root)
+            folder = root / 'review' / relative
+            release(system, folder)
         folder.rename(dest)
     print(f'{dest}: {len(units):,} portraits', flush=True)
 
@@ -139,6 +146,9 @@ def publish(system, output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('system', choices=EDITIONS)
-    parser.add_argument('--output', type=Path, default=PLUGINS)
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--painted-only', action='store_true', help='Skip reviewed assignments')
     args = parser.parse_args()
-    publish(args.system, args.output)
+    if args.output.resolve().is_relative_to(PLUGINS.resolve()):
+        parser.error('Use an output directory outside plugins/')
+    publish(args.system, args.output, painted_only=args.painted_only)

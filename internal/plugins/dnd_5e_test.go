@@ -1,7 +1,9 @@
 package plugins
 
 import (
+	"bytes"
 	"encoding/json"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,9 +12,19 @@ import (
 	"tableTop/main/internal/app/model"
 )
 
+func openDND5e(t testing.TB) Pack {
+	t.Helper()
+	const version = "5"
+	dir := filepath.Join("..", "..", "plugins", "dnd-5e", version)
+	pack, err := openVersion(dir, "dnd-5e", version, Bounds{Metadata: 1 << 20, Content: 16 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pack
+}
+
 func TestDND5ePluginMatchesCatalog(t *testing.T) {
-	dir := filepath.Join("..", "..", "plugins", "dnd-5e", "1")
-	data, err := os.ReadFile(filepath.Join(dir, "catalog.json"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "tools", "catalogs", "dnd-5e.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,10 +41,7 @@ func TestDND5ePluginMatchesCatalog(t *testing.T) {
 	if err := json.Unmarshal(data, &catalog); err != nil {
 		t.Fatal(err)
 	}
-	pack, err := openVersion(dir, "dnd-5e", "1", Bounds{Metadata: 1 << 20, Content: 16 << 20})
-	if err != nil {
-		t.Fatal(err)
-	}
+	pack := openDND5e(t)
 	// Loading validates every definition, condition, and local image.
 	if err := pack.load(); err != nil {
 		t.Fatal(err)
@@ -55,9 +64,19 @@ func TestDND5ePluginMatchesCatalog(t *testing.T) {
 		if !m.ReadOnly || m.Artwork == nil || m.Board != nil || m.HasSavedBoard {
 			t.Fatalf("invalid default environment map: %s", key)
 		}
+		art, err := pack.Image(*m.Artwork)
+		if err != nil {
+			t.Fatalf("cannot serve environment map %s: %v", key, err)
+		}
+		cfg, err := png.DecodeConfig(bytes.NewReader(art))
+		if err != nil || float64(cfg.Width) != 40*m.Width || float64(cfg.Height) != 40*m.Height {
+			t.Fatalf("expected 40 pixels per square for %s, got %dx%d: %v", key, cfg.Width, cfg.Height, err)
+		}
 	}
 	names := make(map[string]bool)
-	artworkCount := 0
+	// The source listing had thumbnails for only some entries. The current
+	// release supplies a local portrait for every monster, including the rest.
+	listedThumbnails := 0
 	for _, entry := range catalog.Entries {
 		unit, ok := pack.UnitByID(StableID("dnd-5e", "unit", entry.Key))
 		if !ok || unit.Name != entry.DisplayName || !unit.ReadOnly || unit.UnitType != "npc" {
@@ -74,19 +93,16 @@ func TestDND5ePluginMatchesCatalog(t *testing.T) {
 		if unit.Size != model.UnitSize(size) {
 			t.Fatalf("incorrect monster size: %s", entry.Key)
 		}
-		if entry.Image == "" {
-			if unit.Artwork != nil || unit.ImageID != model.NPCUnitImageID {
-				t.Fatalf("missing-artwork fallback changed: %s", entry.Key)
-			}
-			continue
+		if entry.Image != "" {
+			listedThumbnails++
 		}
-		artworkCount++
-		if unit.Artwork == nil || unit.ImageID != unit.ID || unit.Artwork.PluginID != "dnd-5e" || unit.Artwork.Version != 1 {
+		want := model.ArtworkReference{PluginID: pack.ID, Version: pack.Version, Kind: "unit", ImageID: unit.ID}
+		if unit.Artwork == nil || unit.ImageID != unit.ID || *unit.Artwork != want {
 			t.Fatalf("individual artwork reference missing: %s", entry.Key)
 		}
 	}
-	if artworkCount != 2760 || artworkCount != catalog.IndividualArtwork {
-		t.Fatalf("incomplete artwork: got %d, declared %d", artworkCount, catalog.IndividualArtwork)
+	if listedThumbnails != 2760 || listedThumbnails != catalog.IndividualArtwork {
+		t.Fatalf("catalog thumbnails: got %d, declared %d", listedThumbnails, catalog.IndividualArtwork)
 	}
 	aboleth, ok := pack.UnitByID(StableID("dnd-5e", "unit", "monster-5194867"))
 	if !ok || aboleth.Artwork == nil {
@@ -98,12 +114,7 @@ func TestDND5ePluginMatchesCatalog(t *testing.T) {
 }
 
 func BenchmarkDNDPluginLoading(b *testing.B) {
-	dir := filepath.Join("..", "..", "plugins", "dnd-5e", "1")
-	bounds := Bounds{1 << 20, 16 << 20}
-	pack, err := openVersion(dir, "dnd-5e", "1", bounds)
-	if err != nil {
-		b.Fatal(err)
-	}
+	pack := openDND5e(b)
 	b.Run("cold_decode", func(b *testing.B) {
 		for i := 0; i < b.N; i++ {
 			p := pack
@@ -126,14 +137,14 @@ func BenchmarkDNDPluginLoading(b *testing.B) {
 }
 
 func BenchmarkDNDPortrait(b *testing.B) {
-	pack, err := openVersion(filepath.Join("..", "..", "plugins", "dnd-5e", "1"), "dnd-5e", "1", Bounds{1 << 20, 16 << 20})
-	if err != nil {
-		b.Fatal(err)
-	}
+	pack := openDND5e(b)
 	if err := pack.load(); err != nil {
 		b.Fatal(err)
 	}
-	unit, _ := pack.UnitByID(StableID("dnd-5e", "unit", "monster-5194867"))
+	unit, ok := pack.UnitByID(StableID("dnd-5e", "unit", "monster-5194867"))
+	if !ok || unit.Artwork == nil {
+		b.Fatal("Aboleth portrait missing")
+	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if _, err := pack.Image(*unit.Artwork); err != nil {

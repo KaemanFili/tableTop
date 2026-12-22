@@ -20,7 +20,7 @@ contains token names, sizes, and artwork, rather than combat stat blocks.
 
 ## Default maps
 
-Open **Load Existing Map** from the GM map controls to choose an environment.
+Open **Load Map** from the GM map controls to choose an environment.
 Each default starts with an empty board. Use **Create copy**, or save a board
 using that map, to keep your own encounter while leaving the default available.
 
@@ -52,8 +52,8 @@ including the 857 entries that lacked listing thumbnails. The [current pack](5/p
 retains 1,240 reviewed portraits and replaces the 2,377 automatic assignments.
 See the [first](../../docs/dnd-portrait-review.jpg) and [final](../../docs/dnd-portrait-final.jpg)
 comparisons. Related variants can share artwork. Named characters are original
-interpretations rather than official likenesses. The retained v1 thumbnails
-belong to their respective owners.
+interpretations rather than official likenesses. The [catalog metadata](../../tools/catalogs/dnd-5e.json)
+records the source listing; the original thumbnails aren't shipped.
 
 ## Retention and updates
 

@@ -13,6 +13,7 @@ import (
 	"tableTop/main/internal/app/model"
 	"tableTop/main/internal/app/persistence"
 	"tableTop/main/internal/plugins"
+	bundled "tableTop/main/plugins"
 )
 
 func (f tableTestFixture) installPlugin(t *testing.T) string {
@@ -69,7 +70,7 @@ func TestNewSessionsOnlyOfferLatestPluginVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, lobby := f.request(owner, "GET", "/lobby", "", http.StatusOK)
-	if strings.Contains(lobby, `value="forest/1"`) || !strings.Contains(lobby, `value="forest/2"`) || !strings.Contains(lobby, `value="builtin/1"`) {
+	if strings.Contains(lobby, `value="forest/1"`) || !strings.Contains(lobby, `value="forest/2"`) || strings.Count(lobby, `value="builtin/4"`) != 1 {
 		t.Fatal("lobby should offer the latest version of each plugin")
 	}
 	if !strings.Contains(lobby, `<option value="forest/2">Woodland</option>`) {
@@ -177,7 +178,7 @@ func TestOwnedInitializationFailureIsPrivateAndRetryable(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.manager.limits = limits
-	_, html := f.request(owner, "POST", "/sessions", url.Values{"name": {"Pending"}, "plugin": {"builtin/1"}}.Encode(), http.StatusInternalServerError)
+	_, html := f.request(owner, "POST", "/sessions", url.Values{"name": {"Pending"}, "plugin": {bundled.BuiltinPath()}}.Encode(), http.StatusInternalServerError)
 	match := regexp.MustCompile(`/sessions/([A-Za-z0-9_-]+)/initialize`).FindStringSubmatch(html)
 	if len(match) != 2 {
 		t.Fatal("pending session has no retry action")

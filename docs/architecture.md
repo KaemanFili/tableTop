@@ -18,9 +18,14 @@ struct/interface relationships, and Go file ownership.
 | `internal/tables` | Tabletop creation/deletion, membership enforcement, per-table initialization, and routing. |
 | `internal/plugins` | Plugin discovery, validation, and resolving bundled/operator content. |
 | `internal/artwork` | Image conversion and sizing. |
+| `internal/dice` | Preset validation, standard and mixed dice rolls, and per-set outcomes. |
+| `templates` | Embedded HTML pages and partials for boards, the lobby and sign-in. |
 
 The bundled content in root `plugins/` is distinct from the Go loader in
-`internal/plugins`. The root package embeds bundled defaults for runtime use.
+`internal/plugins`. The root Go package embeds Built-in v4, including its
+portraits, as a fallback. Other packs are read from installed directories.
+See [plugin installation and retention](plugins.md#installation-and-retention)
+before upgrading a server with existing tables.
 
 `model` is the shared foundation: it uses the standard library and embedded
 bundled content. It has no HTTP, filesystem persistence, or MongoDB dependency.
@@ -81,10 +86,11 @@ Preserve that order when adding dependencies:
 - `board/boardInput.js` loads before drag and drawing tools.
 - `shared/touchHover.js` loads after board input and before board zoom so
   multi-touch cancels pending hover before the pinch handlers consume events.
-- `board/drag.js` defines drag state used by `realtime/boardSync.js`.
+- `board/drag.js` opens the movement input socket (`/ws/updateServer`) and
+  defines drag state used by `realtime/boardSync.js`.
 - `board/boardGeometry.js` loads before tools that calculate board coordinates.
-- `realtime/boardSync.js` opens the board sockets after the map, drawing, and fog
-  listeners are ready to receive the initial grid dimensions and board contents.
+- `realtime/boardSync.js` opens the position and board-event subscriptions after
+  the map, drawing and fog listeners are ready to receive initial state.
 - `shared/notifications.js` and `dice/diceAnimation.js` load before `dice/dice.js`.
 
 Account pages load their own scripts from the Go page templates. All static
@@ -96,12 +102,35 @@ Update every script reference and documentation link when moving a file. Bump a
 script or stylesheet's `?v=` value when changing its contents at an existing URL.
 A moved asset has a new URL, which also changes its cache identity.
 
-## Verification and further extraction
+## Build and test
 
-Run `go test ./...` from the repository root. Firefox enables the browser tests,
-which exercise actual script loading, HTMX, menus, drawing, and WebSocket updates.
-Container builds copy `internal/` and `static/` recursively, including new
-subdirectories.
+From the project root, use Go 1.27.1 or newer:
+
+```sh
+go run .
+```
+
+With auth and WebSocket origin variables **unset**, open
+[the private board](http://127.0.0.1:18080/?gm=true). Stop the process before
+starting another against the same data. For a reusable binary, run
+`go build -o main .` and then `./main` from the project root. `go run .` does
+not update that binary. Rebuild and restart after changing Go code, embedded
+HTML or the embedded Built-in pack. The server reads `static/` at runtime.
+
+```sh
+go test ./...
+go test -race ./...
+go vet ./...
+```
+
+`go test ./internal/handlers -run '^TestBrowserSync$' -count=1 -v` runs the
+browser scenarios in headless Firefox, including dragging and overlapping HTMX
+requests. They skip when Firefox is missing or when you run `go test -short ./...`.
+Use `go fix -diff ./...` to preview automated changes and `go fmt ./...` to
+format code. See [vendored dependencies](../static/vendor/README.md) for HTMX
+and the 3D dice renderer.
+
+## Further extraction
 
 The large shared stylesheet and browser scenario file are useful candidates for
 later feature-based splits. Further backend extraction should separate storage

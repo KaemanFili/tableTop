@@ -70,19 +70,21 @@ func Discover(dirs []string, bounds Bounds) []Pack {
 	return discover(dirs, bounds, false)
 }
 
-func discover(dirs []string, bounds Bounds, pinnedBuiltinV1 bool) []Pack {
+func discover(dirs []string, bounds Bounds, pinnedBundled bool) []Pack {
 	candidates := []Pack{}
-	builtinOnDisk := false
+	bundledOnDisk := false
 	for _, dir := range dirs {
 		packs, hasBuiltin := discoverRoot(dir, bounds)
 		candidates = append(candidates, packs...)
-		builtinOnDisk = builtinOnDisk || hasBuiltin
+		bundledOnDisk = bundledOnDisk || hasBuiltin
 	}
 	result := loadUniquePacks(candidates)
-	// The embedded pack is a fallback, not an extra installed edition. Keep
-	// it resolvable for old bindings even when a newer built-in is installed.
-	hasBuiltin := slices.ContainsFunc(result, func(p Pack) bool { return p.ID == "builtin" })
-	if !builtinOnDisk && (pinnedBuiltinV1 || !hasBuiltin) {
+	// Never mask a broken or duplicate installation of this exact version.
+	// Older packs remain resolvable but should not downgrade fresh tables.
+	hasNewer := slices.ContainsFunc(result, func(p Pack) bool {
+		return p.ID == "builtin" && p.Version > bundled.BuiltinVersion
+	})
+	if !bundledOnDisk && (pinnedBundled || !hasNewer) {
 		result = append(result, loadUniquePacks(discoverBundled(bounds))...)
 	}
 	sort.Slice(result, func(i, j int) bool { return packLess(result[i], result[j]) })
@@ -122,7 +124,7 @@ func discoverVersions(dir, id string, bounds Bounds) ([]Pack, bool) {
 		if !entry.IsDir() {
 			continue
 		}
-		builtin = builtin || (id == "builtin" && entry.Name() == "1")
+		builtin = builtin || (id == "builtin" && entry.Name() == strconv.Itoa(bundled.BuiltinVersion))
 		root := filepath.Join(dir, id, entry.Name())
 		pack, err := openVersion(root, id, entry.Name(), bounds)
 		if err != nil {
@@ -144,7 +146,7 @@ func openVersion(root, id, version string, bounds Bounds) (Pack, error) {
 	return pack, nil
 }
 func discoverBundled(bounds Bounds) []Pack {
-	files, err := fs.Sub(bundled.Builtin, "builtin/1")
+	files, err := fs.Sub(bundled.Builtin, bundled.BuiltinPath())
 	if err != nil {
 		log.Printf("Invalid bundled plugin: %v", err)
 		return nil
@@ -222,8 +224,8 @@ func packLess(a, b Pack) bool {
 }
 func (p Pack) Selection() string { return p.ID + "/" + strconv.Itoa(p.Version) }
 func Resolve(dirs []string, bounds Bounds, binding model.PluginBinding) (*Pack, error) {
-	pinnedBuiltinV1 := binding.PluginID == "builtin" && binding.Version == 1
-	for _, p := range discover(dirs, bounds, pinnedBuiltinV1) {
+	pinnedBundled := binding.PluginID == "builtin" && binding.Version == bundled.BuiltinVersion
+	for _, p := range discover(dirs, bounds, pinnedBundled) {
 		if p.ID != binding.PluginID || p.Version != binding.Version {
 			continue
 		}

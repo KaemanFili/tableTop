@@ -12,7 +12,7 @@ mouse input and WebSocket delivery, but use different rendering and storage.
 | Message sent | `penErase` with stroke IDs | `fogMark` with `mode: "erase"`, points, and width |
 | Server change | Delete strokes and remember their removed IDs | Append an erase mark to the ordered fog history |
 | Restoring a refreshed board | Send remaining strokes | Replay paint and erase marks in order |
-| Who can erase | Any connected user | GM clients using the temporary `gm=true` flag |
+| Who can erase | Any connected user | The tabletop owner when signed in; `?gm=true` on the private board |
 
 ## Pen: find touched strokes and delete them
 

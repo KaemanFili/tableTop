@@ -33,7 +33,10 @@ bypass tableTop invitations or grant GM access.
 
 Run the commands below from the repository root. Docker configuration lives in
 `compose/`. The repository-root `.dockerignore` excludes runtime credentials
-and generated binaries from the build context.
+and generated binaries from the build context. The default Docker image ships
+only the latest public release of each bundled plugin. Before upgrading, retain
+any older versions your tables use. [Mount extra or older releases read-only](plugins.md#installation-and-retention)
+through `TABLETOP_PLUGIN_DIRS` without replacing `/app/plugins`.
 
 Prepare the runtime configuration and secret file:
 
@@ -81,9 +84,12 @@ docker compose --env-file compose/tabletop.env -f compose/compose.yaml up --buil
 ```
 
 The secret remains in its mounted file. [Provider setup](authentication.md)
-covers application registration.
+covers application registration. The [backup and restore scripts](public-hosting.md#backups-and-restore)
+don’t pass `--env-file`; supply the same project and storage settings through
+`compose/.env` or exported variables before using them.
 
-Stop an existing host server using port 18080 before starting Compose:
+Stop any host server or root stack using port 18080 first. This deployment
+publishes `127.0.0.1:18080` regardless of the root stacks’ `TABLETOP_PORT`:
 
 ```sh
 docker compose -f compose/compose.yaml up --build -d
@@ -215,25 +221,30 @@ The storage location depends on how the app is started:
 | Deployment option | Application data location | Uses repository-root `data/`? |
 | --- | --- | --- |
 | Host process started from the repository root (`go run .` or `./main`) | `./data`, relative to the process working directory | Yes |
-| Default Docker Compose | Named volume `tabletop_tabletop-data`, mounted at `/app/data` | No |
-| Compose with `-host-data` or `compose.host-data.yaml` | Repository-root `data/`, bind-mounted at `/app/data` | Yes |
-| Compose with `-dev` | Separate named volume `tabletop_tabletop-dev-data`, mounted at `/app/data` | No |
+| Root `compose.yaml` (`docker compose up`) | `tabletop-local-board_board` | No |
+| Root `compose.discord.yaml` | `tabletop-local-discord_tabletop-data` | No |
+| Root `compose.keycloak.yaml` | `tabletop-local-keycloak_board` | No |
+| Production `compose/compose.yaml` | `tabletop_tabletop-data` | No |
+| Production with `-host-data` or `compose.host-data.yaml` | Repository-root `data/` | Yes |
+| `./compose/compose.sh -dev` | `tabletop_tabletop-dev-data` | No |
 
-`TABLETOP_DATA_VOLUME` overrides the default production volume name. The Docker
+All Compose options mount app data at `/app/data`. The table shows default
+volume names; `TABLETOP_DATA_VOLUME` overrides the production volume name. The Docker
 image does not copy the repository's `data/` into the container. The default
 volume starts independently of that directory; switching to `-host-data` selects
 a different data source and does not migrate existing volume contents.
 
 The persistent server whitelist is `access.json` in the selected data location.
 Its `members` array contains admitted Discord or internal OIDC IDs; `invites` contains
-pending invitation hashes and expiry times. For default Compose, the live file
+pending invitation hashes and expiry times. For production Compose, the live file
 is `/app/data/access.json` inside the app container, not the repository's
 `data/access.json`. Administrators are configured separately through
 `TABLETOP_ADMIN_USER_IDS`. Server access remains in this file even when MongoDB
 is enabled. Development mode bypasses authentication.
 
-To verify the running container's actual data mount, run from the repository
-root (include the same wrapper flags used to start it):
+To verify the running production container’s data mount, run from the repository
+root with the same wrapper flags used to start it. For a root stack, substitute
+its own `docker compose` command and file for `./compose/compose.sh`:
 
 ```sh
 docker inspect "$(./compose/compose.sh ps -q tabletop)" \
@@ -245,23 +256,28 @@ the mounted host directory. Application files survive container replacement.
 Live board state and login sessions still reset when the process restarts, as
 they do outside a container. Save maps to retain live board content.
 
-Compose includes MongoDB for map/unit definitions and status definitions. The
-app waits for the database health check before starting. MongoDB has no published
-host port and uses its own persistent volumes; development mode uses separate
-volumes for both services. Artwork and session membership stay in the app volume.
-See [MongoDB storage](mongodb.md) for imports, settings, and database backups.
-The file backup scripts cover the app volume only; the limits below count local
-files only.
+The private board uses the data directory directly. Signed-in tables use
+`sessions/<id>/` beneath it. Each board stores uploaded unit art in `images/`
+and map backgrounds in `maps/`. Without MongoDB, that same board directory
+holds `units.json`, `maps.json` and `statuses.json`. Account preferences and
+table membership stay in `preferences.json` and `sessions.json` at the root.
+
+Compose uses MongoDB for owned map and unit definitions, saved board snapshots
+and status additions. The app waits for the database health check. MongoDB has
+no published host port. The wrapper’s `-dev` override uses separate app and
+bundled MongoDB volumes, but inherits any external `TABLETOP_MONGODB_URI`.
+The file backup scripts cover only the app data directory, not the database
+or plugins. See [MongoDB storage](mongodb.md) for settings and paired backups.
 
 ### Storage limits
 
 The app defaults to **5 GiB total** under `/app/data` and **512 MiB per tabletop**.
-Stored PNG images, unit/map libraries, and saved boards count toward both
-limits; the root session/membership library counts toward the total. Image
-sizes are measured after conversion to PNG. The app
-rejects growth that would cross either limit and explains the storage problem
-in the form or save response. Existing data stays readable; deletions and
-shrinking saves remain available when storage is full.
+Stored PNG images and locally saved JSON libraries and boards count toward both
+limits. Root session, access and preference files count only toward the total.
+MongoDB documents count toward neither limit. Image sizes are measured after
+conversion to PNG. The app rejects growth that would cross either limit and
+explains the storage problem in the form or save response. Existing data stays
+readable; deletions and shrinking saves remain available when storage is full.
 
 Override the limits in `compose/.env` using positive byte counts:
 

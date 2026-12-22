@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 
@@ -31,15 +32,15 @@ class ReviewTests(unittest.TestCase):
     def test_review_gallery(self):
         with tempfile.TemporaryDirectory() as tmp:
             drafts = Path(tmp)
-            rows = review.stage('builtin', 3, drafts)
+            rows = review.stage('builtin', 4, drafts)
             gallery.gallery(drafts, drafts)
             page = (drafts / 'index.html').read_text(encoding='utf-8')
             self.assertNotIn('/*ROWS*/', page)
             for row in rows:
-                image = Path('originals/builtin/3') / row['image']
+                image = Path('originals/builtin/4') / row['image']
                 self.assertIn(image.as_posix(), page)
                 self.assertEqual((drafts / image).read_bytes(),
-                                 (review.ROOT / 'builtin/3' / row['image']).read_bytes())
+                                 (review.ROOT / 'builtin/4' / row['image']).read_bytes())
 
     def test_shared_masters(self):
         shared = json.loads((review.ART / 'shared.json').read_text(), object_pairs_hook=review.unique)
@@ -51,16 +52,23 @@ class ReviewTests(unittest.TestCase):
                 img.verify()
 
     def test_dnd_portrait_corrections(self):
-        source = review.ROOT / 'dnd-5e'
-        catalog = json.loads((source / '1/catalog.json').read_bytes())['entries']
+        source = review.ROOT / 'dnd-5e/5'
+        catalog = json.loads((review.HERE.parent / 'catalogs/dnd-5e.json').read_bytes())['entries']
+        self.assertEqual(len(catalog), 3617)
+        units = json.loads((source / 'units.json').read_bytes())
+        self.assertEqual({u['key']: (u['name'], u['size']) for u in units},
+                         {e['key']: (e['displayName'], e['tokenSize']) for e in catalog})
         corrections = json.loads((review.ART / 'dnd-5e/corrections.json').read_bytes())
         self.assertEqual(len(corrections), 2377)
         with tempfile.TemporaryDirectory() as tmp:
-            report = review.stage('dnd-5e', 4, Path(tmp))
+            # Start without any portraits so copying the installed art cannot mask a gap.
+            root = Path(tmp) / 'input'
+            blank = root / 'dnd-5e/5'
+            (blank / 'images').mkdir(parents=True)
+            for file in ('units.json', 'plugin.json'):
+                shutil.copyfile(source / file, blank / file)
+            report = review.stage('dnd-5e', 5, Path(tmp), root=root)
             draft = Path(tmp) / 'dnd-5e/5'
-            for file in ('units.json', 'statuses.json', 'maps.json'):
-                self.assertEqual((source / '4' / file).read_bytes(), (draft / file).read_bytes())
-            changed = set()
             by_name = {}
             self.assertEqual(len(report), 3617)
             self.assertEqual({row['key'] for row in report}, {entry['key'] for entry in catalog})
@@ -69,10 +77,9 @@ class ReviewTests(unittest.TestCase):
                 with Image.open(draft / row['image']) as image:
                     self.assertEqual(image.size, (224, 224))
                     image.verify()
-                if (draft / row['image']).read_bytes() != (source / '4' / row['image']).read_bytes():
-                    changed.add(row['key'])
+                if row['key'] in corrections:
+                    self.assertEqual(row['master'], 'dnd-5e/' + corrections[row['key']])
                 by_name[row['name']] = row['master']
-            self.assertEqual(changed, corrections.keys())
             for name, master in [('Aartuk Elder', 'craft-aartuk-elder'),
                                  ('Abyssal Chicken', 'craft-abyssal-chicken'),
                                  ('Adult Blue Dracolich (Legacy)', 'und-adult-blue-dracolich'),
@@ -86,9 +93,10 @@ class ReviewTests(unittest.TestCase):
                 v = versions[0]
                 source = review.ROOT / system / str(v)
                 report = review.stage(system, v, Path(tmp))
-                draft = Path(tmp) / system / str(v + (2 if v == 5 else 1))
-                for file in ('units.json', 'statuses.json', 'maps.json'):
-                    self.assertEqual((source / file).read_bytes(), (draft / file).read_bytes())
+                draft = Path(tmp) / system / str(v)
+                review.release(system, draft)
+                for file in source.glob('*.json'):
+                    self.assertEqual(file.read_bytes(), (draft / file.name).read_bytes(), file)
                 matched = {}
                 for row in report:
                     path = draft / row['image']
@@ -98,8 +106,7 @@ class ReviewTests(unittest.TestCase):
                         matched[row['name']] = Path(row['master']).stem
                     else:
                         self.assertEqual(path.read_bytes(), (source / row['image']).read_bytes())
-                if system in ('builtin', 'daggerheart'):
-                    self.assertEqual(len(report), len(matched))
+                self.assertEqual(len(report) - len(matched), 2 if system == 'pathfinder-2e' else 0)
                 if system in ('dnd-5e', 'pathfinder-2e'):
                     for name in ('Chimera', 'Cockatrice', 'Hippogriff', 'Giant Scorpion', 'Hydra'):
                         self.assertEqual(matched[name], name.lower().replace(' ', '-'))

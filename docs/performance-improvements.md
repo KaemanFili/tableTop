@@ -22,11 +22,11 @@ not cached.
 
 Each plugin image request previously checked every file in the plugin and
 decoded and re-encoded its artwork. For the 5e library, that meant checking
-thousands of unrelated files for a single portrait. Image requests now validate
+thousands of unrelated files for a single portrait. Portrait requests now validate
 the plugin metadata and the requested image's content hash. PNGs already
 validated during plugin loading are served directly; JPEG and GIF images are
-still converted to PNG. Full plugin validation remains available and runs when
-entering the board and accessing relevant content listings.
+still converted to PNG. Entering a board, loading a plugin map and requesting
+plugin map artwork still run full validation.
 
 Cached session requests also previously repeated full validation while holding
 the global sessions lock. They now check metadata outside that lock. A player's
@@ -43,7 +43,8 @@ The server previously wrote to connected clients sequentially while holding
 the shared board lock. A stalled socket could delay other players' drawings,
 rulers, dice messages, and board actions until its write timed out.
 
-Each connection now has its own writer. Board producers enqueue messages rather
+Board-event and position subscriptions now have their own writers. The movement
+input socket still echoes directly to the sender. Board producers enqueue messages rather
 than waiting for network writes. Drawing and board messages retain their order
 in a bounded queue. A client that falls behind is disconnected instead of
 silently losing drawing batches or holding up the other players.

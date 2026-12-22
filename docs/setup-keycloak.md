@@ -1,14 +1,16 @@
 # Run tableTop locally with Keycloak
 
-Run these commands from the project root with Docker Compose v2. The stack
-listens on loopback only. Caddy provides local HTTPS for tableTop and Keycloak.
-For a [public proxy or tunnel](public-hosting.md#keycloak-proxy), configure both
-public hostnames and TLS before starting.
+Run these commands from the project root with Docker Compose v2. This demo
+publishes only on loopback and uses Keycloak `start-dev` and Caddy’s local CA.
+Don’t publish it. For public hosting, use a [production broker](containers.md#standalone-keycloak)
+and the [production app](containers.md#start-the-app) instead.
 
 **Choose a stable port before the first run.** Keycloak registers callback URLs
 when it imports the realm. To use a port other than `8443`, set `TABLETOP_PORT`
 (for example, `TABLETOP_PORT=9443`) in the project root’s `.env` file and use
-that port in both URLs below.
+that port in both URLs below. All three root Compose files read that `.env`.
+Avoid `18080`: Caddy shares the app’s network namespace, where the app already
+listens on that port.
 
 ## 1. Create six secret files
 
