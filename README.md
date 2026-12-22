@@ -43,6 +43,10 @@ the container but publishes the port only on host loopback.
 
 [Build and test](docs/architecture.md#build-and-test) · [Architecture](docs/architecture.md) · [Code walkthrough](docs/learning-guide.md) · [Backups](docs/public-hosting.md#backups-and-restore)
 
+## Support the project
+
+Enjoying tableTop? You can [sponsor me on GitHub](https://github.com/sponsors/KaemanFili) to support continued development.
+
 ## License
 
 [MIT](LICENSE). Third-party components retain their own licenses.
