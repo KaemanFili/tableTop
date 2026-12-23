@@ -8,7 +8,7 @@ and the [production app](containers.md#start-the-app) instead.
 **Choose a stable port before the first run.** Keycloak registers callback URLs
 when it imports the realm. To use a port other than `8443`, set `TABLETOP_PORT`
 (for example, `TABLETOP_PORT=9443`) in the project root’s `.env` file and use
-that port in both URLs below. All three root Compose files read that `.env`.
+that port in both URLs below. All root Compose files read that `.env`.
 Avoid `18080`: Caddy shares the app’s network namespace, where the app already
 listens on that port.
 
@@ -61,6 +61,24 @@ for each local SSO stack.
   with the password from `secrets/keycloak_admin_password`.
 - For realm administration, open the [Keycloak Admin Console](https://auth.localhost:8443/admin/tabletop/console/)
   and sign in as `root`.
+
+## Test the whitelist
+
+Use two separate Firefox profiles, each trusting the demo CA, so Keycloak
+keeps `admin` and `player` signed in independently.
+
+1. As `admin`, create a tabletop. In **Invite players**, create an invitation
+   and copy the link. You can cancel an unused link with **Revoke invitation**.
+2. Open the link in the second profile and sign in as `player` with the password
+   from `secrets/keycloak_player_password`. Join the tabletop with its join code
+   and leave the board open.
+3. As `admin`, create a second invitation and keep the link unused. Open
+   **Whitelist**, find **Local player**, and choose **Remove access → Confirm
+   removal**. The player’s board disconnects.
+4. Try the unused link as `player`. Sign-in should be denied because the link
+   predates removal. The link still works for `guest` in a separate profile.
+5. Create a new invitation and open it as `player`. Their previous tabletop
+   should appear in the lobby without entering the join code again.
 
 ## Stop without losing data
 

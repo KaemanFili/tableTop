@@ -13,7 +13,7 @@ struct/interface relationships, and Go file ownership.
 | --- | --- |
 | `internal/app/model` | Live board state; token, map, drawing, and artwork types; size/status rules; saved-board validation and capacity limits. |
 | `internal/app/persistence` | Unit/map libraries, file writes, disk quotas, MongoDB adapters, stored membership, and invitation records. |
-| `internal/auth` | OAuth providers, sign-in callbacks, account profiles, login sessions, and server admission checks. |
+| `internal/auth` | GM password and browser invitations, OAuth providers, login sessions and server admission checks. |
 | `internal/handlers` | Board HTTP requests, HTML rendering, artwork responses, and WebSocket communication. |
 | `internal/tables` | Tabletop creation/deletion, membership enforcement, per-table initialization, and routing. |
 | `internal/plugins` | Plugin discovery, validation, and resolving bundled/operator content. |

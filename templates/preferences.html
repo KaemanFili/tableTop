@@ -12,7 +12,12 @@
 <main>
   <header class="lobby-header">
     <div><h1>Your preferences</h1><p>Personal settings for every tabletop.</p></div>
-    <div class="lobby-account"><span>{{.User.Name}}</span><form action="/auth/logout" method="post"><button>Sign out</button></form></div>
+    <div class="lobby-account">
+      <span>{{.User.Name}}</span>
+      {{if .User.InvitedPlayer}}<a href="/auth/forget">Forget this browser</a>{{else}}
+      <form action="/auth/logout" method="post"><button>Sign out</button></form>
+      {{end}}
+    </div>
   </header>
   <a class="page-nav" href="/lobby">← Back to sessions</a>
   <section id="player-preferences" aria-labelledby="preferences-heading">

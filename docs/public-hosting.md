@@ -1,7 +1,8 @@
 # Public hosting and server access
 
-Keep the unauthenticated board private. Forward HTTPS traffic only to an
-authenticated backend. The [production stack](containers.md#start-the-app)
+Keep the development sandbox private. Forward HTTPS traffic only to an
+[invite-only](setup-invite.md#play-remotely-over-https) or account-based server.
+The [production provider stack](containers.md#start-the-app)
 publishes `127.0.0.1:18080` on the Docker host. The root [Discord stack](setup-discord.md)
 uses the same default but accepts a different `TABLETOP_PORT`. Preserve the
 public `Host` and browser `Origin`, set `X-Forwarded-Proto: https` and enable
@@ -17,27 +18,50 @@ existing realms and [restrict administrative routes](#keycloak-proxy).
 
 ## Server access and invitations
 
-The [production Compose deployment](containers.md#start-the-app) requires
+**Invite-only:** Follow the [invite-only setup](setup-invite.md). The GM password
+protects tabletop creation and server administration. Players need only a link
+and display name. Configure one exact HTTPS origin for remote play.
+
+**Account-based:** The [production Compose deployment](containers.md#start-the-app) requires
 [provider settings](authentication.md),
 `TABLETOP_ADMIN_USER_IDS` and `TABLETOP_WEBSOCKET_ALLOWED_ORIGINS` in `compose/.env`.
-List at least one admin: numeric Discord
-IDs or exact raw [OIDC subjects](authentication.md#administrator-identities),
-comma-separated, not display names. Administrators can sign in without an
-invitation and use **Invite players** in the lobby. Server administration does
-not grant GM privileges in another user's tabletop.
+List at least one admin using numeric Discord IDs or exact raw
+[OIDC subjects](authentication.md#administrator-identities), separated by commas.
+Server admins can sign in without an invitation and manage the whitelist.
+Creating a tabletop makes you its GM, not a server admin.
 
-Each generated invitation link admits one new account and expires after
-seven days. Share it privately. Only its hash is persisted, so the link is shown
-once. Admins can revoke pending invitations. Admitted players are stored in
-`access.json` in the active data directory and can return without another
-invitation. Production Compose stores it at `/app/data/access.json` in the app's
-named volume; the repository-root `data/` is used only for a host process started
-there or the host-data override. See
-[deployment storage locations](containers.md#persistent-data).
+### Invite a player
 
-Server admission and board membership are separate. Players need a board’s
-join code to join it. The server supports up to 256 admitted accounts and
-100 pending invitations.
+1. In the lobby, choose **Invite players → Create invitation**. Copy the link
+   and share it privately. It’s shown only once because tableTop stores just
+   its hash. Each link admits one player and expires after **24 hours**.
+   Check **Pending invitations** for the exact expiry time or select
+   **Revoke invitation** to cancel an unused link.
+2. The player opens the link and chooses a display name (invite-only) or signs
+   in (Discord or OIDC). tableTop adds the browser or account to the whitelist.
+3. To join an existing tabletop, the player enters the GM’s **Join code** in
+   the lobby and selects **Join as player**. A join code alone doesn’t grant
+   server access.
+
+### Remove or readmit a player
+
+Open **Whitelist** in the lobby (`/admin/whitelist`). Check the browser or account
+ID, not just the display name, then select **Remove access → Confirm removal**.
+
+- **Invite-only:** This disconnects the selected browser and invalidates its
+  cookie. An unused link can create a new identity, even with the same name.
+  Revoke any outstanding links the player may hold. To return, the player needs
+  an invitation and the tabletop join code.
+- **Discord or OIDC:** Removal ends the account’s tableTop sessions on all devices,
+  not its provider session. To restore its memberships and ownership, issue a new
+  invitation after removal and have the player sign in with the same account.
+  Older pending links still work for others. Manage configured admins through
+  `TABLETOP_ADMIN_USER_IDS`.
+
+The server supports up to 256 admitted browsers or accounts and 100 pending invitations.
+If the whitelist is full, remove an unused entry. A player with a valid link can
+retry it before it expires. The [whitelist is stored in `access.json`](containers.md#persistent-data),
+even when you use MongoDB.
 
 ## Explicit development mode
 
@@ -50,8 +74,8 @@ Anyone who can reach the unauthenticated board can opt into GM mode with `?gm=tr
   or `./main` listens only on `127.0.0.1:18080`. Adding `-dev` forces the
   unauthenticated board on **all interfaces**, without isolating `data/` or
   changing MongoDB settings.
-- **Docker:** Root `docker compose up` already passes `-dev` inside the container.
-  Both that stack and the wrapper below publish only on host loopback.
+- **Docker:** Run `docker compose -f compose.dev.yaml up --build -d` from the
+  project root. This sandbox and the wrapper below publish only on host loopback.
 
 The wrapper uses the **same Compose project** as production. Save live maps
 before switching. `-dev` cannot be combined with `-host-data`. It selects
@@ -148,7 +172,11 @@ are denied. See [Keycloak proxy guidance](https://www.keycloak.org/server/revers
 
 ### WebSocket origins
 
-Set `TABLETOP_WEBSOCKET_ALLOWED_ORIGINS` before authenticated startup, independently of
+For [invite-only play](setup-invite.md), set `TABLETOP_WEBSOCKET_ALLOWED_ORIGINS`
+to one exact HTTPS browser origin. Only local invite mode accepts HTTP at
+`127.0.0.1` or `localhost`.
+
+For Discord or OIDC, set `TABLETOP_WEBSOCKET_ALLOWED_ORIGINS` independently of
 OAuth configuration. It is a comma-separated list of trusted HTTPS browser
 origins, with no inferred/default domain. For example, replacing these placeholders:
 
@@ -172,8 +200,9 @@ still apply. Native clients can forge/omit Origin, so origin checks are not
 identity checks. Extra aliases permit socket handshakes only: they do not configure
 HTTP CORS, cross-origin cookies/forms, or a separate frontend.
 
-Authenticated boards require HTTPS even for localhost browser sockets. Save
-live maps before a restart; login sessions and unsaved live state do not survive it.
+Discord and OIDC require HTTPS even for localhost browser sockets. Save live
+maps before a restart. GM and provider sessions and unsaved live state do not
+survive it; invited browser identities do.
 
 ### Origin network and limits
 

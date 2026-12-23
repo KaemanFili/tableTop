@@ -144,8 +144,13 @@ classDiagram
     class Access {
         <<interface>>
         +Allowed()
-        +Admit()
+        +IsAdmin()
+        +AdmitMember()
+        +Members()
+        +RemoveMember()
         +CreateInvitation()
+        +Invitations()
+        +RevokeInvitation()
     }
     class AccessLibrary
     class StorageLimits
@@ -268,8 +273,9 @@ in the same package currently lets them share the board lock.
 | Unit and map libraries | [library.go](../internal/app/persistence/library.go), [maps.go](../internal/app/persistence/maps.go) |
 | Storage interfaces and MongoDB | [document_store.go](../internal/app/persistence/document_store.go), [mongo.go](../internal/app/persistence/mongo.go) |
 | Dice validation and rolls | [preset.go](../internal/dice/preset.go), [roller.go](../internal/dice/roller.go) |
+| Password-protected GM and remembered browsers | [Invite mode](../internal/auth/invite.go) |
 | Accounts and provider interface | [auth.go](../internal/auth/auth.go), [provider.go](../internal/auth/provider.go) |
-| Invitations and admission | [access.go](../internal/app/persistence/access.go) |
+| Invitations and whitelist | [Admin routes](../internal/auth/admin.go), [access records](../internal/app/persistence/access.go), [session revocation](../internal/auth/sessions.go) |
 
 The package graph can be checked against `go list -json ./...`: compare each
 package's `Imports` entries beginning with `tableTop/main`. Update the struct

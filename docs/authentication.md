@@ -1,17 +1,25 @@
-# Sign-in providers and tabletop sessions
+# Server access and tabletop sessions
+
+- **[Invite-only](setup-invite.md)** (`TABLETOP_AUTH_PROVIDER=invite`): one GM
+  signs in with `TABLETOP_GM_PASSWORD_FILE` or `TABLETOP_GM_PASSWORD`. Players
+  enter a display name once. No provider, player accounts or passwords are needed.
+- **Account-based**: choose [Discord](#discord) or [OpenID Connect](#openid-connect-oidc).
+  Players accept an invitation using their account and can then sign in on other devices.
+- **[Development](setup-local.md)**: no password, whitelist or fixed roles.
 
 With authentication and WebSocket origin variables unset, `go run .` or `./main`
 starts a board without sign-in on `127.0.0.1:18080`. Setting any provider, OAuth,
-OIDC, admin ID or WebSocket origin variable (even to an empty value) selects
+OIDC, GM password, admin ID or WebSocket origin variable (even to an empty value) selects
 authenticated startup. Invalid providers, incomplete configuration or failed
 discovery stop startup rather than falling back to the private board.
 
-On the host, authenticated mode and explicit [`-dev`](public-hosting.md#explicit-development-mode)
-both listen on **all interfaces** (`:18080`). Restrict access to the backend.
-`-dev` bypasses sign-in and the origin allowlist, not the data or MongoDB settings.
+On the host, invite mode binds to `127.0.0.1:18080`. Provider modes and explicit
+[`-dev`](public-hosting.md#explicit-development-mode) listen on **all interfaces**
+(`:18080`). Restrict access to the backend. `-dev` bypasses sign-in and the
+origin allowlist, not the data or MongoDB settings.
 
-`/login` offers one provider: Discord if omitted, or OpenID Connect (OIDC)
-with `TABLETOP_AUTH_PROVIDER=oidc`.
+For account-based play, `/login` offers one provider: Discord if omitted, or
+OpenID Connect (OIDC) with `TABLETOP_AUTH_PROVIDER=oidc`.
 Keycloak can offer several upstream choices behind that single button. Only the
 operator configures credentials. For a disposable test without any registrations,
 see [authenticated local testing](containers.md#authenticated-local-testing).
@@ -42,8 +50,9 @@ See [origin rules](public-hosting.md#websocket-origins) and [Compose setup](cont
 
 ## OpenID Connect (OIDC)
 
-Use an existing trusted issuer or start the [standalone broker](containers.md#standalone-keycloak)
-first. For Keycloak, configure the following manually:
+You can use an existing trusted OIDC issuer without setting up Discord or
+Keycloak. The [standalone Keycloak broker](containers.md#standalone-keycloak)
+is one self-hosted option. For Keycloak, configure the following manually:
 
 1. Create a non-master realm, e.g. `games`. Create an OpenID Connect client
    `tabletop` with **Client authentication** on (confidential, client secret),
@@ -73,7 +82,7 @@ first. For Keycloak, configure the following manually:
    verification. Keep separate board and broker hosts to isolate cookies.
 4. Set `compose/.env` as below (or export the same variables plus the secret
    file path on the host). Replace the example subject. Start tableTop and test
-   a fresh login to `/lobby` and `/admin/invites` before inviting players.
+   a fresh admin login to `/lobby`, `/admin/invites` and `/admin/whitelist`.
 
 ```dotenv
 TABLETOP_AUTH_PROVIDER=oidc
@@ -105,13 +114,13 @@ The [local Keycloak demo](setup-keycloak.md) imports three **disabled**
 entries in **Identity providers** from the checked-in
 [realm import](../compose/keycloak-realm.json). Keycloak stores the credentials,
 not tableTop. The import only initializes new realms; startup never overwrites
-saved settings. In older or separately hosted realms, add any
-missing entries manually using the provider types and aliases below.
+saved settings. Add any missing entries manually using the provider types and
+aliases below.
 
 Register the exact **Redirect URI** shown in each provider's settings with the
 upstream application, e.g. `https://auth.example/realms/games/broker/google/endpoint`.
 Enter its credentials, save and enable the provider. Test in a fresh browser
-profile with the original local administrator login still available. Leave
+profile and keep a local administrator login available. Leave
 **Trust email** and **Store tokens** off. A provider login does not bypass
 server admission. Do not expose the local stack to satisfy a callback policy.
 
@@ -154,18 +163,26 @@ Set `TABLETOP_ADMIN_USER_IDS` to numeric Discord IDs or **raw, case-sensitive
 OIDC subjects**, separated by commas or whitespace. Subjects used as admins
 cannot contain either delimiter. Never supply internal hashes, upstream IDs for
 brokered users, names, email addresses or roles. No provider roles are synced.
-Admins and returning members enter directly; new players need an admin's
-single-use [server invitation](public-hosting.md), then a board join code.
+
+The sign-in provider verifies identity. **tableTop controls server access** using
+its own [invitations and whitelist](public-hosting.md#server-access-and-invitations).
 Only the board creator is GM; neither admin status nor `?gm=true` overrides this.
 
 ## Session behavior and storage
 
-Single-use state binds the callback to the browser. Invitations and return paths
+**Invite-only:** The GM has a 12-hour session. Players use a persistent HttpOnly,
+SameSite=Lax cookie (Secure on HTTPS). Only a hash identifies the browser in
+`access.json`. Visits renew the cookie; restarting the server does not sign out
+players. [Removing a browser](public-hosting.md#remove-or-readmit-a-player)
+disconnects it permanently. New invitations create distinct browser identities.
+
+**Discord and OIDC:** Single-use state binds the callback to the browser. Invitations and return paths
 stay out of the provider request; the authorization redirect suppresses the
 referrer even on the same origin. Successful login returns to a safe local
 `/sessions/` path or `/lobby`. Cancelled, expired, replayed, unverifiable or
 uninvited attempts don't create a session. Retry from `/login` or request an
-invitation.
+invitation. If saving admission fails, the invitation stays unused. After the
+host resolves the storage problem, reopen the same link before it expires.
 
 The browser sends an opaque HttpOnly, SameSite=Lax cookie (Secure on HTTPS)
 for requests and sockets. Sessions last 12 hours in memory. Expiry or **Sign
@@ -184,21 +201,32 @@ these routes. If the provider rejects the logout or is unreachable, local access
 is still revoked but SSO may remain active. Discord, providers without a supported
 endpoint, and automatic session expiry only end the tableTop session.
 
+**Whitelist membership does not expire.** For provider accounts a session timeout,
+sign-out or server restart requires another login, not another invitation. [Removing access](public-hosting.md#remove-or-readmit-a-player)
+ends all of that account’s tableTop sessions, including open WebSockets. Old
+cookies stay invalid even if the account rejoins. The account can only rejoin
+with an invitation issued after removal.
+
 In the [active data directory](containers.md#persistent-data), `access.json`
-stores admissions, `sessions.json` stores names, join codes, owners and members,
+stores admitted IDs and display names. The ID determines access, not the name.
+**Name unavailable** means no name is saved. Discord and OIDC can supply the name
+again on sign-in if storage is tight. Invite-only players must have space to save
+both the browser ID and name; if the save fails, the link stays unused.
+
+`sessions.json` stores tabletop names, join codes, owners and members,
 and `sessions/<join-code>/` holds each game's files. Board URLs and sockets use
 `/sessions/<join-code>/`. Nonmembers must join before using the board. Share
 codes privately. Save maps before restarting; unsaved live board state resets.
 
 ## Delete a tabletop
 
-Only the tabletop's creator can delete it. **Delete tabletop** in the lobby opens
+The tabletop’s creator or a server admin can delete it. **Delete tabletop** in the lobby opens
 a confirmation page; confirming permanently removes the session for all members,
 its saved maps and unit library, uploaded artwork, and scoped database documents.
 Connected players are disconnected. Other tabletops and installed plugins are
 retained.
 
-Deletion intent is saved before cleanup begins. If cleanup fails, the owner sees
+Deletion intent is saved before cleanup begins. If cleanup fails, the owner and admins see
 **Retry deletion** in the lobby, including after restarting the server. Pending
 tabletops cannot be opened or joined. Retrying finishes cleanup without restoring
 partially deleted content.

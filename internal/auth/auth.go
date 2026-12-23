@@ -28,11 +28,12 @@ type Config struct {
 }
 
 type User struct {
-	ID        string
-	Name      string
-	AvatarURL string
-	IsGM      bool
-	IsAdmin   bool
+	ID            string
+	Name          string
+	AvatarURL     string
+	IsGM          bool
+	IsAdmin       bool
+	InvitedPlayer bool // Browser-only identity; never a tabletop owner or administrator.
 }
 
 type userKey struct{}
@@ -59,12 +60,14 @@ func IsGM(r *http.Request) bool {
 
 type Manager struct {
 	config                  Config
+	invite                  *inviteMode
 	origin                  string
 	secure                  bool
 	client                  *http.Client
 	oauth                   oauth2.Config
 	provider                Provider
 	loginPath, callbackPath string
+	admissionMu             sync.Mutex // Serialize session creation and teardown with server-wide removal.
 	mu                      sync.Mutex
 	sessions                map[string]*session
 	states                  map[string]loginAttempt
@@ -73,6 +76,9 @@ type Manager struct {
 }
 
 func AdministratorIDsFromEnvironment() []string {
+	if os.Getenv("TABLETOP_AUTH_PROVIDER") == "invite" {
+		return []string{inviteGMID}
+	}
 	ids := strings.FieldsFunc(os.Getenv("TABLETOP_ADMIN_USER_IDS"), func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 	if os.Getenv("TABLETOP_AUTH_PROVIDER") == "oidc" {
 		issuer := os.Getenv("OIDC_ISSUER_URL")
@@ -84,6 +90,12 @@ func AdministratorIDsFromEnvironment() []string {
 }
 
 func FromEnvironment(access ...Access) (*Manager, error) {
+	if os.Getenv("TABLETOP_AUTH_PROVIDER") == "invite" {
+		return inviteFromEnvironment(access)
+	}
+	if os.Getenv("TABLETOP_GM_PASSWORD") != "" || os.Getenv("TABLETOP_GM_PASSWORD_FILE") != "" {
+		return nil, errors.New("GM password settings require TABLETOP_AUTH_PROVIDER=invite")
+	}
 	config := Config{ClientID: os.Getenv("AUTH_CLIENT_ID"), ClientSecret: os.Getenv("AUTH_CLIENT_SECRET"), RedirectURL: os.Getenv("AUTH_REDIRECT_URL")}
 	issuer, label, allowHTTP := os.Getenv("OIDC_ISSUER_URL"), os.Getenv("OIDC_DISPLAY_NAME"), os.Getenv("OIDC_ALLOW_HTTP")
 	if allowHTTP != "" && allowHTTP != "true" && allowHTTP != "false" {
@@ -100,7 +112,7 @@ func FromEnvironment(access ...Access) (*Manager, error) {
 		}
 		config.OIDC = &OIDCConfig{IssuerURL: issuer, DisplayName: label, AllowHTTP: allowHTTP == "true"}
 	default:
-		return nil, errors.New("TABLETOP_AUTH_PROVIDER must be discord or oidc")
+		return nil, errors.New("TABLETOP_AUTH_PROVIDER must be invite, discord or oidc")
 	}
 	if path := os.Getenv("AUTH_CLIENT_SECRET_FILE"); path != "" {
 		if config.ClientSecret != "" {
@@ -183,13 +195,22 @@ var callbackPathPattern = regexp.MustCompile(`^/auth(?:/[A-Za-z0-9_-]+)*/callbac
 var loginPathPattern = regexp.MustCompile(`^/auth(?:/[A-Za-z0-9_-]+)*/login$`)
 
 func (m *Manager) RegisterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /login", m.loginPage)
-	mux.HandleFunc("GET "+m.loginPath, m.login)
-	mux.HandleFunc("GET "+m.callbackPath, m.callback)
+	if m.invite != nil {
+		mux.HandleFunc("GET /login", m.inviteLogin)
+		mux.HandleFunc("POST /login", m.inviteLogin)
+		mux.HandleFunc("GET /auth/forget", m.forgetBrowser)
+		mux.HandleFunc("POST /auth/forget", m.forgetBrowser)
+	} else {
+		mux.HandleFunc("GET /login", m.loginPage)
+		mux.HandleFunc("GET "+m.loginPath, m.login)
+		mux.HandleFunc("GET "+m.callbackPath, m.callback)
+	}
 	mux.HandleFunc("POST /auth/logout", m.logout)
-	mux.HandleFunc("GET /admin/invites", m.admin)
-	mux.HandleFunc("POST /admin/invites", m.admin)
-	mux.HandleFunc("POST /admin/invites/{invite}/revoke", m.admin)
+	mux.HandleFunc("GET /admin/invites", m.adminOnly(m.admin))
+	mux.HandleFunc("POST /admin/invites", m.adminOnly(m.admin))
+	mux.HandleFunc("POST /admin/invites/{invite}/revoke", m.adminOnly(m.admin))
+	mux.HandleFunc("GET /admin/whitelist", m.adminOnly(m.whitelist))
+	mux.HandleFunc("POST /admin/whitelist/remove", m.adminOnly(m.whitelist))
 }
 
 func (m *Manager) Middleware(next http.Handler) http.Handler {
@@ -200,12 +221,15 @@ func (m *Manager) Middleware(next http.Handler) http.Handler {
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		if r.Method != "GET" && r.Method != "HEAD" && r.Method != "OPTIONS" {
-			if origin := r.Header.Get("Origin"); (origin != "" && origin != m.origin) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			origin := r.Header.Get("Origin")
+			if (origin != "" && origin != m.origin) || r.Header.Get("Sec-Fetch-Site") == "cross-site" ||
+				(m.invite != nil && (origin == "" || len(r.Header.Values("Origin")) != 1)) {
 				http.Error(w, "Request origin does not match this app.", http.StatusForbidden)
 				return
 			}
 		}
-		if r.URL.Path == "/login" || r.URL.Path == m.loginPath || r.URL.Path == m.callbackPath || r.URL.Path == "/auth/logout" || strings.HasPrefix(r.URL.Path, "/static/") {
+		oauthRoute := m.invite == nil && (r.URL.Path == m.loginPath || r.URL.Path == m.callbackPath)
+		if r.URL.Path == "/login" || oauthRoute || r.URL.Path == "/auth/logout" || strings.HasPrefix(r.URL.Path, "/static/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -229,6 +253,9 @@ func (m *Manager) Middleware(next http.Handler) http.Handler {
 			w.Header().Set("Retry-After", "10")
 			http.Error(w, "Too many requests. Try again shortly.", http.StatusTooManyRequests)
 			return
+		}
+		if user.InvitedPlayer && r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") {
+			m.setCookie(w, m.sessionCookieName(), token, browserCookieAge)
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
 	})

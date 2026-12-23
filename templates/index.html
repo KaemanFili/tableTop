@@ -29,7 +29,11 @@
         <nav id="signed-in-user" aria-label="Session and account">
             {{ if .User }}<a href="/lobby">Sessions</a>{{ end }}
             <button type="button" id="session-users-toggle" aria-expanded="false" aria-controls="session-users" title="Players in this session (right-click to view)">{{ if .User }}{{ .User.Name }}{{ else if .IsGM }}GM{{ else }}Player{{ end }}</button>
-            {{ if .User }}<form action="/auth/logout" method="post"><button type="submit">Sign out</button></form>{{ end }}
+            {{ with .User }}
+            {{ if .InvitedPlayer }}<a href="/auth/forget">Forget this browser</a>{{ else }}
+            <form action="/auth/logout" method="post"><button type="submit">Sign out</button></form>
+            {{ end }}
+            {{ end }}
         </nav>
         <section id="session-users" aria-label="Players currently in this session" hidden>
             <div id="session-user-icons" role="list"></div>

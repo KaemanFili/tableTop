@@ -4,8 +4,11 @@ This guide covers the [production stack](#start-the-app) in `compose/` and the
 optional [standalone Keycloak broker](#standalone-keycloak). You need Docker
 Compose v2. The app container runs as UID/GID 10001.
 
-For the root Compose files, follow the [private board](setup-local.md),
-[Discord](setup-discord.md) or [Keycloak](setup-keycloak.md) setup guide.
+For the root Compose files, follow the [invite-only server](setup-invite.md),
+[development sandbox](setup-local.md), [Discord](setup-discord.md) or
+[Keycloak](setup-keycloak.md) setup guide. The invite-only stack includes
+[HTTPS proxy instructions](setup-invite.md#play-remotely-over-https) and needs
+no identity provider.
 
 ## Authenticated local testing
 
@@ -15,11 +18,10 @@ Both `tabletop.localhost` and `auth.localhost` must resolve to `127.0.0.1`.
 If needed, temporarily add `127.0.0.1 tabletop.localhost auth.localhost` to
 `/etc/hosts`; bypass external proxies for both hosts.
 
-Sign in as `admin` to create a board and issue an invitation. In another disposable
-browser profile with the same demo CA, verify that `player` needs both the
-invitation and the board code, and `guest` cannot reuse the invitation. Only the
-owner is GM. **Sign out** closes the session and its sockets, ends Keycloak SSO
-and returns to `/login`.
+[Test the whitelist](setup-keycloak.md#test-the-whitelist) with `admin` and
+`player` in separate browser profiles. You can also verify that `guest` cannot
+reuse an accepted invitation. **Sign out** closes the session and its sockets,
+ends Keycloak SSO and returns to `/login`.
 
 Use `root` for realm administration or `idp-manager` for the disabled
 [Google, Apple and Microsoft presets](authentication.md#google-apple-and-microsoft-through-keycloak).
@@ -221,7 +223,8 @@ The storage location depends on how the app is started:
 | Deployment option | Application data location | Uses repository-root `data/`? |
 | --- | --- | --- |
 | Host process started from the repository root (`go run .` or `./main`) | `./data`, relative to the process working directory | Yes |
-| Root `compose.yaml` (`docker compose up`) | `tabletop-local-board_board` | No |
+| Root `compose.yaml` (invite-only, `docker compose up`) | `tabletop-local-invite_tabletop-data` | No |
+| Root `compose.dev.yaml` (development sandbox) | `tabletop-local-board_board` | No |
 | Root `compose.discord.yaml` | `tabletop-local-discord_tabletop-data` | No |
 | Root `compose.keycloak.yaml` | `tabletop-local-keycloak_board` | No |
 | Production `compose/compose.yaml` | `tabletop_tabletop-data` | No |
@@ -235,12 +238,16 @@ volume starts independently of that directory; switching to `-host-data` selects
 a different data source and does not migrate existing volume contents.
 
 The persistent server whitelist is `access.json` in the selected data location.
-Its `members` array contains admitted Discord or internal OIDC IDs; `invites` contains
-pending invitation hashes and expiry times. For production Compose, the live file
+Its `members` array contains browser credential hashes, Discord IDs or internal
+OIDC IDs. The optional
+`names` map stores display names for the admin **Whitelist** page. `invites`
+contains invitation hashes, expiry times and issue numbers. `lastIssued` and
+`removedThrough` prevent older links from readmitting a removed account across
+restarts. Back up the whole file. For production Compose, the live file
 is `/app/data/access.json` inside the app container, not the repository's
-`data/access.json`. Administrators are configured separately through
-`TABLETOP_ADMIN_USER_IDS`. Server access remains in this file even when MongoDB
-is enabled. Development mode bypasses authentication.
+`data/access.json`. In invite mode the GM manages access. For Discord and OIDC,
+configure admins with `TABLETOP_ADMIN_USER_IDS`. Server access remains in this
+file even when MongoDB is enabled. Development mode bypasses authentication.
 
 To verify the running production container’s data mount, run from the repository
 root with the same wrapper flags used to start it. For a root stack, substitute
@@ -278,6 +285,8 @@ MongoDB documents count toward neither limit. Image sizes are measured after
 conversion to PNG. The app rejects growth that would cross either limit and
 explains the storage problem in the form or save response. Existing data stays
 readable; deletions and shrinking saves remain available when storage is full.
+A whitelist removal can use up to 48 extra bytes to block a provider account
+from rejoining with an older invitation. This allowance applies only to removal.
 
 Override the limits in `compose/.env` using positive byte counts:
 

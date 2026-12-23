@@ -417,6 +417,86 @@ func (f tableTestFixture) addArtwork(t *testing.T, session testSession) string {
 	return path
 }
 
+func TestWhitelistRemovalEndsAllLoginsWithoutDeletingTables(t *testing.T) {
+	root := t.TempDir()
+	limits, err := persistence.NewStorageLimits(root, 4096, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	access, err := persistence.NewAccessLibrary(root, []string{"admin"}, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admit := func() {
+		t.Helper()
+		invite, err := access.CreateInvitation("admin")
+		if err != nil || access.Admit("owner", invite) != nil {
+			t.Fatal("could not admit owner")
+		}
+	}
+	admit()
+	// An outstanding link requires a removal cutoff. Fill storage before
+	// login so even the owner's optional display name cannot be written.
+	if _, err := access.CreateInvitation("admin"); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(root, "access.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	filler := filepath.Join(root, "filler")
+	if err := os.WriteFile(filler, make([]byte, 4096-info.Size()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f := newTableTestFixture(t, access)
+	admin, owner, second := f.login("admin"), f.login("owner"), f.login("owner")
+	table := f.createSession(t, owner, "Keep this table")
+	sockets := []*websocket.Conn{f.connect(owner, table.path), f.connect(second, table.path)}
+	const list = "/admin/whitelist"
+	const remove = list + "/remove"
+	const form = "member=owner&confirm=remove"
+	_, adminLobby := f.request(admin, "GET", "/lobby", "", http.StatusOK)
+	_, ownerLobby := f.request(owner, "GET", "/lobby", "", http.StatusOK)
+	if !strings.Contains(adminLobby, list) || strings.Contains(ownerLobby, list) {
+		t.Fatal("whitelist link should be admin-only")
+	}
+	_, page := f.request(admin, "GET", list, "", http.StatusOK)
+	if !strings.Contains(page, `value="owner"`) || !strings.Contains(page, `action="`+remove+`"`) {
+		t.Fatal("owner missing from whitelist")
+	}
+	f.request(owner, "GET", list+"?gm=true", "", http.StatusForbidden)
+	f.request(owner, "POST", remove, form, http.StatusForbidden)
+	f.request(admin, "POST", remove, "member=owner", http.StatusBadRequest)
+	f.request(admin, "POST", remove, "member=admin&confirm=remove", http.StatusConflict)
+	f.request(admin, "POST", remove, form, http.StatusSeeOther)
+	for _, conn := range sockets {
+		conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		for {
+			if _, _, err := conn.ReadMessage(); err != nil {
+				if os.IsTimeout(err) {
+					t.Fatal("removed member's board socket remained open")
+				}
+				break
+			}
+		}
+	}
+	_, page = f.request(admin, "GET", list, "", http.StatusOK)
+	if strings.Contains(page, `value="owner"`) || access.Allowed("owner") {
+		t.Fatal("member retained admission")
+	}
+	if err := os.Remove(filler); err != nil {
+		t.Fatal(err)
+	}
+	admit()
+	for _, old := range []*http.Client{owner, second} {
+		f.request(old, "POST", "/sessions", "", http.StatusUnauthorized)
+	}
+	_, board := f.request(f.login("owner"), "GET", table.path, "", http.StatusOK)
+	if !strings.Contains(board, `data-gm="true"`) {
+		t.Fatal("re-admission did not preserve table ownership")
+	}
+}
+
 func TestAdminCanDeleteAnyTabletopFromLobby(t *testing.T) {
 	access, err := persistence.NewAccessLibrary(t.TempDir(), []string{"admin"}, nil)
 	if err != nil {

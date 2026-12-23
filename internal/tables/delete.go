@@ -21,7 +21,7 @@ func (m *Manager) confirmDelete(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if user := auth.CurrentUser(r); table.OwnerID != user.ID && !user.IsAdmin {
+	if !permissionsFor(auth.CurrentUser(r), table).CanDelete {
 		http.Error(w, persistence.ErrTableNotOwner.Error(), http.StatusForbidden)
 		return
 	}
@@ -46,8 +46,7 @@ func (m *Manager) delete(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	user := auth.CurrentUser(r)
-	if table.OwnerID != user.ID && !user.IsAdmin {
+	if !permissionsFor(auth.CurrentUser(r), table).CanDelete {
 		http.Error(w, persistence.ErrTableNotOwner.Error(), http.StatusForbidden)
 		return
 	}

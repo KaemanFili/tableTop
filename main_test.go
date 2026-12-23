@@ -33,6 +33,7 @@ func TestSocketOriginStartupValidationPrecedesDependencies(t *testing.T) {
 }
 
 func TestSocketOriginConfiguration(t *testing.T) {
+	clearAuthenticationEnvironment(t)
 	t.Setenv("TABLETOP_WEBSOCKET_ALLOWED_ORIGINS", "https://board.example,https://alias.example:8443")
 	policy, err := configureSocketOriginPolicy(false)
 	if err != nil || policy == nil {
@@ -69,7 +70,7 @@ func TestSocketOriginConfiguration(t *testing.T) {
 
 func clearAuthenticationEnvironment(t *testing.T) {
 	t.Helper()
-	for _, name := range []string{"TABLETOP_WEBSOCKET_ALLOWED_ORIGINS", "TABLETOP_AUTH_PROVIDER", "TABLETOP_ADMIN_USER_IDS", "AUTH_CLIENT_ID", "AUTH_CLIENT_SECRET", "AUTH_CLIENT_SECRET_FILE", "AUTH_REDIRECT_URL", "OIDC_ISSUER_URL", "OIDC_DISPLAY_NAME", "OIDC_ALLOW_HTTP", "OAUTH2_CLIENT_ID", "OAUTH2_CLIENT_SECRET", "OAUTH2_CLIENT_SECRET_FILE", "OAUTH2_REDIRECT_URL"} {
+	for _, name := range []string{"TABLETOP_GM_PASSWORD", "TABLETOP_GM_PASSWORD_FILE", "TABLETOP_WEBSOCKET_ALLOWED_ORIGINS", "TABLETOP_AUTH_PROVIDER", "TABLETOP_ADMIN_USER_IDS", "AUTH_CLIENT_ID", "AUTH_CLIENT_SECRET", "AUTH_CLIENT_SECRET_FILE", "AUTH_REDIRECT_URL", "OIDC_ISSUER_URL", "OIDC_DISPLAY_NAME", "OIDC_ALLOW_HTTP", "OAUTH2_CLIENT_ID", "OAUTH2_CLIENT_SECRET", "OAUTH2_CLIENT_SECRET_FILE", "OAUTH2_REDIRECT_URL"} {
 		t.Setenv(name, "") // Restore the original environment at cleanup.
 		if err := os.Unsetenv(name); err != nil {
 			t.Fatal(err)
@@ -90,7 +91,7 @@ func TestStartupMode(t *testing.T) {
 	if _, err := configureSocketOriginPolicy(private); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"TABLETOP_AUTH_PROVIDER", "TABLETOP_ADMIN_USER_IDS", "AUTH_CLIENT_SECRET_FILE", "OIDC_ISSUER_URL", "OAUTH2_CLIENT_ID", "TABLETOP_WEBSOCKET_ALLOWED_ORIGINS"} {
+	for _, key := range []string{"TABLETOP_GM_PASSWORD", "TABLETOP_GM_PASSWORD_FILE", "TABLETOP_AUTH_PROVIDER", "TABLETOP_ADMIN_USER_IDS", "AUTH_CLIENT_SECRET_FILE", "OIDC_ISSUER_URL", "OAUTH2_CLIENT_ID", "TABLETOP_WEBSOCKET_ALLOWED_ORIGINS"} {
 		t.Run(key, func(t *testing.T) {
 			t.Setenv(key, "")
 			if private, _ := startupMode(false); private {
@@ -102,6 +103,113 @@ func TestStartupMode(t *testing.T) {
 			}
 			if private, addr := startupMode(true); !private || addr != ":18080" {
 				t.Fatal("explicit -dev no longer supports Compose")
+			}
+		})
+	}
+}
+
+func TestInviteStartup(t *testing.T) {
+	clearAuthenticationEnvironment(t)
+	dir := t.TempDir()
+	t.Setenv("TABLETOP_AUTH_PROVIDER", "invite")
+	for _, origin := range []string{"", "http://board.example", "https://board.example/path", "https://board.example,https://other.example"} {
+		t.Setenv("TABLETOP_WEBSOCKET_ALLOWED_ORIGINS", origin)
+		if _, err := configureSocketOriginPolicy(false); err == nil {
+			t.Fatalf("accepted invalid invite origin %q", origin)
+		}
+	}
+	for _, origin := range []string{"http://127.0.0.1:18080", "http://localhost:19080", "https://board.example"} {
+		t.Setenv("TABLETOP_WEBSOCKET_ALLOWED_ORIGINS", origin)
+		if dev, addr := startupMode(false); dev || addr != "127.0.0.1:18080" {
+			t.Fatalf("invite host listener for %s: %v %s", origin, dev, addr)
+		}
+		policy, err := configureSocketOriginPolicy(false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("GET", "http://backend.invalid/", nil)
+		r.Header.Set("Origin", origin)
+		if !policy(r) {
+			t.Fatal("configured origin denied")
+		}
+		r.Header.Set("Origin", "http://backend.invalid")
+		if policy(r) {
+			t.Fatal("invite mode trusted the request host")
+		}
+	}
+	if _, err := configureAuthentication(false, dir, nil); err == nil {
+		t.Fatal("missing GM password accepted")
+	}
+	file := dir + "/gm"
+	t.Setenv("TABLETOP_GM_PASSWORD_FILE", file)
+	if _, err := configureAuthentication(false, dir, nil); err == nil {
+		t.Fatal("missing secret file accepted")
+	}
+	if err := os.WriteFile(file, []byte("test-only-long-password\r\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := configureAuthentication(false, dir, nil)
+	if err != nil || manager == nil {
+		t.Fatalf("secret file setup: %v", err)
+	}
+	mux := http.NewServeMux()
+	manager.RegisterRoutes(mux)
+	r := httptest.NewRequest("POST", "/login", strings.NewReader("password=test-only-long-password"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Origin", "https://board.example")
+	w := httptest.NewRecorder()
+	manager.Middleware(mux).ServeHTTP(w, r)
+	if w.Code != 303 || len(w.Result().Cookies()) != 1 {
+		t.Fatal("GM could not sign in with secret file")
+	}
+	t.Setenv("TABLETOP_GM_PASSWORD", "another-long-password")
+	if _, err := configureAuthentication(false, dir, nil); err == nil {
+		t.Fatal("two password sources accepted")
+	}
+	t.Setenv("TABLETOP_GM_PASSWORD_FILE", "")
+	t.Setenv("TABLETOP_ADMIN_USER_IDS", "123")
+	if _, err := configureAuthentication(false, dir, nil); err == nil {
+		t.Fatal("extra admins accepted in invite mode")
+	}
+	if m, err := configureAuthentication(true, dir, nil); m != nil || err != nil {
+		t.Fatal("explicit dev must bypass invite configuration")
+	}
+}
+
+func TestInviteBrowserOrigin(t *testing.T) {
+	clearAuthenticationEnvironment(t)
+	t.Setenv("TABLETOP_AUTH_PROVIDER", "invite")
+	t.Setenv("TABLETOP_GM_PASSWORD", "test-only-long-password")
+	for _, test := range []struct{ configured, browser string }{
+		{"https://board.example:08443", "https://board.example:8443"},
+		{"HTTPS://[2001:0DB8:0000:0000:0000:0000:0000:0001]:0443", "https://[2001:db8::1]"},
+		{"HTTP://LOCALHOST:080", "http://localhost"},
+	} {
+		t.Run(test.configured, func(t *testing.T) {
+			t.Setenv("TABLETOP_WEBSOCKET_ALLOWED_ORIGINS", test.configured)
+			policy, err := configureSocketOriginPolicy(false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			socket := httptest.NewRequest("GET", "/ws", nil)
+			socket.Header.Set("Origin", test.browser)
+			if !policy(socket) {
+				t.Fatalf("socket denied browser origin %q", test.browser)
+			}
+			manager, err := configureAuthentication(false, t.TempDir(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mux := http.NewServeMux()
+			manager.RegisterRoutes(mux)
+			login := httptest.NewRequest("POST", "/login", strings.NewReader("password=test-only-long-password"))
+			login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			login.Header.Set("Origin", test.browser)
+			w := httptest.NewRecorder()
+			manager.Middleware(mux).ServeHTTP(w, login)
+			cookies := w.Result().Cookies()
+			if w.Code != http.StatusSeeOther || len(cookies) != 1 || cookies[0].Secure != strings.HasPrefix(test.browser, "https://") {
+				t.Fatalf("incorrect login response for %q: status %d, %d cookies", test.browser, w.Code, len(cookies))
 			}
 		})
 	}

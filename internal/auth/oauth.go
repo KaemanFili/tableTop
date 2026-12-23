@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"errors"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
+
+	"tableTop/main/internal/app/persistence"
 	"tableTop/main/templates"
 )
 
@@ -147,23 +150,26 @@ func (m *Manager) callback(w http.ResponseWriter, r *http.Request) {
 		m.loginError(w, "Sign-in failed. Please try again.", http.StatusBadGateway)
 		return
 	}
-	if m.config.Access != nil {
-		if err := m.config.Access.Admit(user.ID, attempt.Invite); err != nil {
-			m.loginError(w, "An administrator invitation is required to join this server. Ask your host for a new invitation link.", http.StatusForbidden)
-			return
-		}
-		user.IsAdmin = m.config.Access.IsAdmin(user.ID)
-	}
-	if old, err := r.Cookie(sessionCookie); err == nil {
-		m.removeSession(old.Value)
-	}
-	user.IsGM = false
 	var logoutHint string
 	if p, ok := m.provider.(*oidcProvider); ok && p.logoutEndpoint != nil {
 		// UserFromToken verified this ID token. Never retain access or refresh tokens.
 		logoutHint, _ = token.Extra("id_token").(string)
 	}
-	if !m.newSession(w, user, logoutHint) {
+	started, err := m.admitAndStartSession(w, r, user, attempt.Invite, logoutHint)
+	if err != nil {
+		switch {
+		case errors.Is(err, persistence.ErrInvitation):
+			m.loginError(w, "An administrator invitation is required to join this server. Ask your host for a new invitation link.", http.StatusForbidden)
+		case errors.Is(err, persistence.ErrWhitelistFull):
+			m.loginError(w, "The whitelist is full. Ask your host to free a place, then reopen the same invitation link before it expires.", http.StatusConflict)
+		case errors.Is(err, persistence.ErrStorageLimit):
+			m.loginError(w, "Sign-in could not be saved because server storage is full. Ask your host to free space, then reopen the same invitation link.", http.StatusInsufficientStorage)
+		default:
+			m.loginError(w, "Sign-in could not be saved. Ask your host to check server storage, then reopen the same invitation link.", http.StatusInternalServerError)
+		}
+		return
+	}
+	if !started {
 		m.loginError(w, "Too many login sessions. Sign out of an unused browser before trying again.", http.StatusTooManyRequests)
 		return
 	}

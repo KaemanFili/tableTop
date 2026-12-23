@@ -480,7 +480,14 @@ func TestDiscordFailureDoesNotCreateSession(t *testing.T) {
 	}
 }
 
+func clearGMSettings(t *testing.T) {
+	t.Helper()
+	t.Setenv("TABLETOP_GM_PASSWORD", "")
+	t.Setenv("TABLETOP_GM_PASSWORD_FILE", "")
+}
+
 func TestConfiguredAdministratorIDs(t *testing.T) {
+	clearGMSettings(t)
 	const issuer = "https://id.example/realms/Test/"
 	t.Setenv("OIDC_ISSUER_URL", issuer)
 	t.Setenv("TABLETOP_ADMIN_USER_IDS", "  123,\t456\n789\u2003Alice,alice, ")
@@ -504,6 +511,7 @@ func TestConfiguredAdministratorIDs(t *testing.T) {
 }
 
 func TestOIDCEnvironmentAndAdmission(t *testing.T) {
+	clearGMSettings(t)
 	for _, scenario := range []string{"direct administrator", "file administrator", "returning member"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := newOIDCFixture(t)
@@ -582,6 +590,7 @@ func TestOIDCEnvironmentAndAdmission(t *testing.T) {
 }
 
 func TestEnvironmentSecretFile(t *testing.T) {
+	clearGMSettings(t)
 	for _, name := range []string{"TABLETOP_AUTH_PROVIDER", "OIDC_ISSUER_URL", "OIDC_DISPLAY_NAME", "OIDC_ALLOW_HTTP", "AUTH_CLIENT_ID", "AUTH_CLIENT_SECRET", "AUTH_CLIENT_SECRET_FILE", "AUTH_REDIRECT_URL"} {
 		t.Setenv(name, "")
 	}

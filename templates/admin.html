@@ -16,13 +16,13 @@
       <h1>Invite players</h1>
       <p>Manage who can join your server.</p>
     </div>
-    <a class="page-nav" href="/lobby">← Back to sessions</a>
+    <nav class="lobby-account"><a href="/admin/whitelist">Whitelist</a><a href="/lobby">← Back to sessions</a></nav>
   </header>
   {{if .Error}}<p class="lobby-error" role="alert">{{.Error}}</p>{{end}}
   <div class="admin-layout">
     <section class="admin-create">
       <h2>Create an invitation</h2>
-      <p>Each link admits one player and expires after seven days. Share it privately.</p>
+      <p>Each new link admits one player and expires after {{.LifetimeHours}} hours. Share it privately.</p>
       <form action="/admin/invites" method="post"><button class="primary-button">Create invitation</button></form>
       {{if .Link}}
       <div class="invite-created">

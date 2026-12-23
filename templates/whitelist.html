@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Whitelist · tableTop</title>
+  <link rel="icon" href="/static/favicon.ico?v=1" sizes="16x16 32x32 48x48" type="image/x-icon">
+  <link rel="stylesheet" href="/static/style.css?v=88">
+</head>
+<body class="lobby-page admin-page">
+<main>
+  <header class="lobby-header">
+    <div>
+      <h1>Whitelist</h1>
+      <p>Manage who can sign in to this server.</p>
+    </div>
+    <nav class="lobby-account"><a href="/admin/invites">Invite players</a><a href="/lobby">← Back to sessions</a></nav>
+  </header>
+  <section>
+    <div class="section-heading"><h2>Admitted players</h2><span class="section-count">{{len .Members}}</span></div>
+    {{if .InviteOnly}}<p>Each entry represents one browser. Display names are chosen by players and may repeat.</p>{{else}}<p>Check the account ID before removing someone. Server administrators are managed separately.</p>{{end}}
+    {{range .Members}}
+    <article class="invite-row whitelist-member">
+      <div>
+        <strong><bdi>{{if .Name}}{{.Name}}{{else}}Name unavailable{{end}}</bdi></strong>
+        <p>{{if $.InviteOnly}}Browser{{else}}Account{{end}} ID: <code>{{.ID}}</code></p>
+      </div>
+      <details>
+        <summary>Remove access</summary>
+        <form action="/admin/whitelist/remove" method="post">
+          <p>{{if $.InviteOnly}}This disconnects the browser and revokes its saved access. The player will need an unused invitation and a tabletop join code to return.{{else}}This signs the player out of tableTop on all devices. Their tables and memberships stay intact. Only an invitation created after removal will let this account return.{{end}}</p>
+          <input type="hidden" name="member" value="{{.ID}}">
+          <button type="submit" name="confirm" value="remove" class="danger-button">Confirm removal</button>
+        </form>
+      </details>
+    </article>
+    {{else}}<p class="lobby-empty">No players have joined yet.</p>{{end}}
+  </section>
+</main>
+</body>
+</html>

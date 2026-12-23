@@ -15,7 +15,7 @@
    TABLETOP_WEBSOCKET_ALLOWED_ORIGINS=https://board.example
    ```
 
-   The redirect must exactly match the URL registered with Discord. The origin has no path or trailing slash. If port `18080` is busy, set `TABLETOP_PORT=19080` and change the proxy target, not the public URLs. All three root Compose files read the same `.env`.
+   The redirect must exactly match the URL registered with Discord. The origin has no path or trailing slash. If port `18080` is busy, set `TABLETOP_PORT=19080` and change the proxy target, not the public URLs. All root Compose files read the same `.env`.
 
 4. Create a private `secrets` folder in the project root. Save only the OAuth2 client secret in `secrets/discord_client_secret`, without quotes or a file extension. On Linux, run `chmod 700 secrets` and `chmod 444 secrets/discord_client_secret` so the container can read the mounted file. Never commit or share it.
 
@@ -27,7 +27,9 @@ Run from the project root with Docker Compose v2:
 docker compose -f compose.discord.yaml up --build -d
 ```
 
-Verify that `/login` on the local backend shows the Discord sign-in page, then enable forwarding. Open your public HTTPS URL at `/login`. Sign in as the admin to create a tabletop and invite players.
+Verify that `/login` on the local backend shows the Discord sign-in page, then enable forwarding. Open your public HTTPS URL at `/login` and sign in as the admin.
+
+Use **Invite players** and **Whitelist** in the lobby to [manage server access](public-hosting.md#server-access-and-invitations). Removing a player from tableTop doesn’t change their Discord account or Discord server membership.
 
 Save live maps before stopping. `docker compose -f compose.discord.yaml down` keeps the app and database volumes; adding `-v` deletes them.
 

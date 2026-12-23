@@ -1,9 +1,12 @@
 # Playing on the board
 
-On a [private board](setup-local.md), open `/?gm=true` for GM controls or `/`
-for the player view. Anyone with access can switch between them. With
-[sign-in](authentication.md), the tabletop's creator is the GM. A join code
-admits players to that tabletop, not to the server itself.
+On an [invite-only server](setup-invite.md), the GM uses a password. Players
+open an invitation, choose a display name and return in the same browser.
+On [account-based servers](authentication.md), the tabletop’s creator is its GM.
+A join code admits players to a tabletop, not to the server itself.
+
+Only the [development sandbox](setup-local.md) lets anyone switch between
+`/?gm=true` for GM controls and `/` for the player view.
 
 ## Set up your first encounter
 

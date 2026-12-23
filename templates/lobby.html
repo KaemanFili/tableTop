@@ -12,16 +12,19 @@
 <p class="lobby-loading" data-lobby-loading role="status" aria-live="polite" hidden></p>
 <main>
   <header class="lobby-header">
-    <div><h1>Your sessions</h1><p>Create a session or join with a code.</p></div>
+    <div><h1>Your sessions</h1><p>{{if .User.InvitedPlayer}}Join a session with a code.{{else}}Create a session or join with a code.{{end}}</p></div>
     <div class="lobby-account">
       <span>{{.User.Name}}</span>
       <a href="/preferences">Preferences</a>
-      {{if .User.IsAdmin}}<a href="/admin/invites">Invite players</a>{{end}}
+      {{if .User.IsAdmin}}<a href="/admin/invites">Invite players</a><a href="/admin/whitelist">Whitelist</a>{{end}}
+      {{if .User.InvitedPlayer}}<a href="/auth/forget">Forget this browser</a>{{else}}
       <form action="/auth/logout" method="post"><button>Sign out</button></form>
+      {{end}}
     </div>
   </header>
   {{if .Error}}<p class="lobby-error" role="alert">{{.Error}}</p>{{end}}
   <div class="lobby-actions">
+    {{if not .User.InvitedPlayer}}
     <section class="lobby-create">
       <h2>Create a session</h2>
       <p>You will be the GM.</p>
@@ -31,6 +34,7 @@
         <button class="primary-button">Create session</button>
       </form>
     </section>
+    {{end}}
     <section class="lobby-join">
       <h2>Join a session</h2>
       <p>Enter the code shared by your GM.</p>
@@ -44,19 +48,20 @@
     <div class="section-heading"><h2>{{if .User.IsAdmin}}All tabletops{{else}}Your tabletops{{end}}</h2><span class="section-count">{{len .Tables}}</span></div>
     <div class="lobby-table-list">
       {{range .Tables}}
+      {{$permissions := permissionsFor $.User .}}
       <article>
         <div class="lobby-table-heading">
           {{if .Initialization}}<span class="lobby-table-name">{{.Name}}</span>{{else}}<a class="lobby-table-name" href="/sessions/{{.ID}}/">{{.Name}}</a>{{end}}
-          <span class="lobby-role {{if eq .OwnerID $.User.ID}}lobby-role-gm{{end}}">{{if eq .OwnerID $.User.ID}}GM{{else if .HasMember $.User.ID}}Player{{else}}Admin{{end}}</span>
+          <span class="lobby-role {{if $permissions.GM}}lobby-role-gm{{end}}">{{if $permissions.GM}}GM{{else if .HasMember $.User.ID}}Player{{else}}Admin{{end}}</span>
         </div>
         {{if .Initialization}}
         <p class="lobby-pending">Initialization pending: {{.Initialization}}</p>
-        {{if eq .OwnerID $.User.ID}}<form action="/sessions/{{.ID}}/initialize" method="post"><button>Retry initialization</button></form>{{end}}
+        {{if $permissions.GM}}<form action="/sessions/{{.ID}}/initialize" method="post"><button>Retry initialization</button></form>{{end}}
         {{end}}
         <label>Join code<input readonly value="{{.ID}}" aria-label="Join code for {{.Name}}" spellcheck="false"></label>
-        {{if or $.User.IsAdmin (eq .OwnerID $.User.ID)}}<a class="lobby-delete" href="/sessions/{{.ID}}/delete">{{if .Deleting}}Retry deletion{{else}}Delete tabletop{{end}}</a>{{end}}
+        {{if $permissions.CanDelete}}<a class="lobby-delete" href="/sessions/{{.ID}}/delete">{{if .Deleting}}Retry deletion{{else}}Delete tabletop{{end}}</a>{{end}}
       </article>
-      {{else}}<p class="lobby-empty">Create or join a session to get started.</p>{{end}}
+      {{else}}<p class="lobby-empty">{{if .User.InvitedPlayer}}Join{{else}}Create or join{{end}} a session to get started.</p>{{end}}
     </div>
   </section>
 </main>

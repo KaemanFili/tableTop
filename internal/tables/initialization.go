@@ -39,7 +39,7 @@ func (m *Manager) retryInitialization(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if table.OwnerID != auth.CurrentUser(r).ID {
+	if !permissionsFor(auth.CurrentUser(r), table).GM {
 		http.Error(w, "Only the owner can initialize this tabletop.", http.StatusForbidden)
 		return
 	}

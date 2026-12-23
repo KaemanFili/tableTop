@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{if .Forget}}Forget this browser{{else if .Invite}}Join the server{{else}}Invite-only server{{end}} · tableTop</title>
+  <link rel="icon" href="/static/favicon.ico?v=1" sizes="16x16 32x32 48x48" type="image/x-icon">
+  <link rel="stylesheet" href="/static/style.css?v=89">
+</head>
+<body class="lobby-page invite-page">
+<main>
+  <header class="lobby-header"><h1>tableTop</h1><span>Invite-only server</span></header>
+  <section>
+    {{if .Error}}<p class="lobby-error" role="alert">{{.Error}}</p>{{end}}
+    {{if .Forget}}
+    <h2>Forget this browser?</h2>
+    <p>This removes your browser from the whitelist and closes your open boards. To return, you’ll need a new invitation and your tabletop join code.</p>
+    <form action="/auth/forget" method="post">
+      <button type="submit" class="danger-button" name="confirm" value="forget">Forget this browser</button>
+      <a href="/lobby">Keep my access</a>
+    </form>
+    {{else if .Invite}}
+    <h2>Join the server</h2>
+    <p>No account or password needed. Use your own browser: this link works once, and this browser will remember you.</p>
+    <form action="/login" method="post">
+      <input type="hidden" name="invite" value="{{.Invite}}">
+      <input type="hidden" name="next" value="{{.Next}}">
+      <label>Display name<input name="name" maxlength="80" autocomplete="nickname" required></label>
+      <button type="submit" class="primary-button">Accept invitation</button>
+    </form>
+    {{else}}
+    <h2>Joining as a player?</h2>
+    <p>Open the invitation link from your GM. If you’ve already joined, use the same browser or ask for a new link.</p>
+    <h2>GM sign-in</h2>
+    <form action="/login" method="post">
+      <input type="hidden" name="next" value="{{.Next}}">
+      <label>GM password<input type="password" name="password" autocomplete="current-password" required></label>
+      <button type="submit" class="primary-button">Sign in as GM</button>
+    </form>
+    {{end}}
+  </section>
+</main>
+</body>
+</html>

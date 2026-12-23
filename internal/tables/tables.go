@@ -20,17 +20,19 @@ import (
 )
 
 type Manager struct {
-	library      *persistence.TableLibrary
-	preferences  *persistence.PlayerPreferencesLibrary
-	dir, assets  string
-	mu           sync.Mutex
-	boards       map[string]*managedBoard
-	deleteMu     sync.Mutex
-	limits       *persistence.StorageLimits
-	store        persistence.LibraryStore
-	pluginDirs   []string
-	pluginBounds plugins.Bounds
-	originPolicy handlers.OriginPolicy
+	// Optional invite-only seat reclamation policy, set before serving.
+	RetiredBrowser func(string) bool
+	library        *persistence.TableLibrary
+	preferences    *persistence.PlayerPreferencesLibrary
+	dir, assets    string
+	mu             sync.Mutex
+	boards         map[string]*managedBoard
+	deleteMu       sync.Mutex
+	limits         *persistence.StorageLimits
+	store          persistence.LibraryStore
+	pluginDirs     []string
+	pluginBounds   plugins.Bounds
+	originPolicy   handlers.OriginPolicy
 }
 
 func New(dir, assets string, limits ...*persistence.StorageLimits) (*Manager, error) {
@@ -98,7 +100,22 @@ func (m *Manager) RegisterRoutes(mux *http.ServeMux) {
 	})
 }
 
-var lobbyTemplate = template.Must(template.ParseFS(templates.FS, "lobby.html"))
+type tablePermissions struct {
+	GM, CanDelete bool
+}
+
+// A native invite grants player access only, even if a stored owner ID matches.
+func permissionsFor(user *auth.User, table persistence.TableDefinition) tablePermissions {
+	if user.InvitedPlayer {
+		return tablePermissions{}
+	}
+	owner := table.OwnerID == user.ID
+	return tablePermissions{GM: owner, CanDelete: owner || user.IsAdmin}
+}
+
+var lobbyTemplate = template.Must(template.New("lobby.html").Funcs(template.FuncMap{
+	"permissionsFor": permissionsFor,
+}).ParseFS(templates.FS, "lobby.html"))
 
 // New tables use the latest available version. Existing bindings still resolve
 // against every installed version, even when a newer pack has a different name.
@@ -119,6 +136,10 @@ func (m *Manager) renderLobby(w http.ResponseWriter, r *http.Request, message st
 	if user.IsAdmin {
 		tables = m.library.All()
 	}
+	var choices []plugins.Pack
+	if !user.InvitedPlayer {
+		choices = m.pluginChoices()
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	lobbyTemplate.Execute(w, struct {
@@ -126,7 +147,7 @@ func (m *Manager) renderLobby(w http.ResponseWriter, r *http.Request, message st
 		Tables        []persistence.TableDefinition
 		Plugins       []plugins.Pack
 		Error, Invite string
-	}{user, tables, m.pluginChoices(), message, r.URL.Query().Get("invite")})
+	}{user, tables, choices, message, r.URL.Query().Get("invite")})
 }
 
 func (m *Manager) lobby(w http.ResponseWriter, r *http.Request) {
@@ -134,6 +155,11 @@ func (m *Manager) lobby(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Manager) create(w http.ResponseWriter, r *http.Request) {
+	user := auth.CurrentUser(r)
+	if user.InvitedPlayer {
+		http.Error(w, "Only the GM can create sessions.", http.StatusForbidden)
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	if err := r.ParseForm(); err != nil {
 		m.renderLobby(w, r, "Enter a session name.", http.StatusBadRequest)
@@ -153,7 +179,7 @@ func (m *Manager) create(w http.ResponseWriter, r *http.Request) {
 		m.renderLobby(w, r, "Choose an available plugin.", http.StatusBadRequest)
 		return
 	}
-	table, err := m.library.CreateBound(r.Form.Get("name"), auth.CurrentUser(r).ID, selected.Binding())
+	table, err := m.library.CreateBound(r.Form.Get("name"), user.ID, selected.Binding())
 	if err != nil {
 		if errors.Is(err, model.ErrCapacity) {
 			m.renderLobby(w, r, err.Error(), http.StatusConflict)
@@ -180,7 +206,7 @@ func (m *Manager) join(w http.ResponseWriter, r *http.Request) {
 		m.renderLobby(w, r, "Enter a join code.", http.StatusBadRequest)
 		return
 	}
-	table, err := m.library.Join(strings.TrimSpace(r.Form.Get("code")), auth.CurrentUser(r).ID)
+	table, err := m.library.JoinWithReclamation(strings.TrimSpace(r.Form.Get("code")), auth.CurrentUser(r).ID, m.RetiredBrowser)
 	if err != nil {
 		if errors.Is(err, model.ErrCapacity) {
 			m.renderLobby(w, r, err.Error(), http.StatusConflict)
@@ -221,7 +247,7 @@ func (m *Manager) board(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not load this session.", http.StatusInternalServerError)
 		return
 	}
-	request := auth.WithTableRole(r, table.OwnerID == user.ID)
+	request := auth.WithTableRole(r, permissionsFor(user, table).GM)
 	request.URL = new(url.URL)
 	*request.URL = *r.URL
 	request.URL.Path = "/" + r.PathValue("path")

@@ -470,6 +470,26 @@ func TestOIDCInvitationAdmission(t *testing.T) {
 		if !access.Allowed(player) || len(access.Invitations(admin)) != 0 || m.sessions[cookie.Value].user != (User{ID: player, Name: "Player"}) {
 			t.Fatal("incorrect invitation admission or elevated privilege")
 		}
+		adminLogin := httptest.NewRecorder()
+		m.newSession(adminLogin, User{ID: admin, IsAdmin: true}, "")
+		adminCookie := adminLogin.Result().Cookies()[0]
+		t.Cleanup(func() { m.removeSession(adminCookie.Value) })
+		list := httptest.NewRequest("GET", "/admin/whitelist", nil)
+		list.AddCookie(adminCookie)
+		page := serveAuth(m, list)
+		if page.Code != 200 || !strings.Contains(page.Body.String(), player) || !strings.Contains(page.Body.String(), "Player") {
+			t.Fatal("whitelist missing OIDC identity")
+		}
+		form := url.Values{"member": {player}, "confirm": {"remove"}}
+		remove := httptest.NewRequest("POST", "/admin/whitelist/remove", strings.NewReader(form.Encode()))
+		remove.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		remove.AddCookie(adminCookie)
+		if serveAuth(m, remove).Code != 303 || access.Allowed(player) || m.sessions[cookie.Value] != nil {
+			t.Fatal("OIDC removal did not end access")
+		}
+		if access.Admit(player, "") == nil {
+			t.Fatal("removed OIDC account could rejoin without a new invitation")
+		}
 	}
 }
 

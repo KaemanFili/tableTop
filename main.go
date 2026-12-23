@@ -25,8 +25,15 @@ func main() {
 
 func run() error {
 	dev := flag.Bool("dev", false, "force the unauthenticated development board, ignoring authentication settings")
+	inviteContainer := flag.Bool("invite-container", false, "listen inside the invite-only container with host loopback port publishing")
 	flag.Parse()
 	private, addr := startupMode(*dev)
+	if *inviteContainer {
+		if private || os.Getenv("TABLETOP_AUTH_PROVIDER") != "invite" {
+			return fmt.Errorf("-invite-container requires invite-only mode")
+		}
+		addr = ":18080"
+	}
 	originPolicy, err := configureSocketOriginPolicy(private)
 	if err != nil {
 		return fmt.Errorf("configure WebSocket origins: %w", err)
@@ -79,7 +86,11 @@ func startupMode(forceDev bool) (private bool, addr string) {
 		// Compose publishes this container listener on host loopback only.
 		return true, ":18080"
 	}
+	if os.Getenv("TABLETOP_AUTH_PROVIDER") == "invite" {
+		return false, "127.0.0.1:18080"
+	}
 	for _, key := range []string{
+		"TABLETOP_GM_PASSWORD", "TABLETOP_GM_PASSWORD_FILE",
 		"TABLETOP_AUTH_PROVIDER", "TABLETOP_ADMIN_USER_IDS", "TABLETOP_WEBSOCKET_ALLOWED_ORIGINS",
 		"AUTH_CLIENT_ID", "AUTH_CLIENT_SECRET", "AUTH_CLIENT_SECRET_FILE", "AUTH_REDIRECT_URL",
 		"OIDC_ISSUER_URL", "OIDC_DISPLAY_NAME", "OIDC_ALLOW_HTTP",
@@ -114,7 +125,11 @@ func configureSocketOriginPolicy(dev bool) (handlers.OriginPolicy, error) {
 	if dev {
 		return handlers.NewOriginPolicy("", true)
 	}
-	return handlers.NewOriginPolicy(os.Getenv("TABLETOP_WEBSOCKET_ALLOWED_ORIGINS"), false)
+	origins := os.Getenv("TABLETOP_WEBSOCKET_ALLOWED_ORIGINS")
+	if os.Getenv("TABLETOP_AUTH_PROVIDER") == "invite" {
+		return handlers.NewInviteOriginPolicy(origins)
+	}
+	return handlers.NewOriginPolicy(origins, false)
 }
 
 func registerAuthenticatedRoutes(mux *http.ServeMux, authentication *auth.Manager, store persistence.LibraryStore, limits *persistence.StorageLimits, originPolicy handlers.OriginPolicy) error {
@@ -126,6 +141,7 @@ func registerAuthenticatedRoutes(mux *http.ServeMux, authentication *auth.Manage
 	started := time.Now()
 	count := sessions.WarmPlugins()
 	log.Printf("Plugin validation complete: %d available in %s", count, time.Since(started).Round(time.Millisecond))
+	sessions.RetiredBrowser = authentication.RetiredBrowser
 	sessions.RegisterRoutes(mux)
 	authentication.RegisterRoutes(mux)
 	return nil

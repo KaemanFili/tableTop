@@ -135,13 +135,17 @@ func (library *TableLibrary) create(name, owner string, prepared TableDefinition
 }
 
 func (library *TableLibrary) Join(id, user string) (TableDefinition, error) {
+	return library.JoinWithReclamation(id, user, nil)
+}
+
+// JoinWithReclamation may reuse a single permanently retired browser seat
+// at capacity. Keep owners, provider accounts and active memberships intact.
+func (library *TableLibrary) JoinWithReclamation(id, user string, retired func(string) bool) (TableDefinition, error) {
 	if user == "" {
 		return TableDefinition{}, errors.New("Sign in before joining a session.")
 	}
 	library.mu.Lock()
 	defer library.mu.Unlock()
-	library.limits.lock()
-	defer library.limits.unlock()
 	for index, table := range library.tables {
 		if table.ID != id {
 			continue
@@ -150,10 +154,21 @@ func (library *TableLibrary) Join(id, user string) (TableDefinition, error) {
 			return TableDefinition{}, errors.New("This tabletop is unavailable.")
 		}
 		if !table.HasMember(user) {
+			table.Members = slices.Clone(table.Members)
 			if len(table.Members) >= model.MaxTabletopMembers {
-				return TableDefinition{}, model.ErrCapacity
+				seat := slices.IndexFunc(table.Members, func(id string) bool {
+					return retired != nil && id != table.OwnerID && retired(id)
+				})
+				if seat < 0 {
+					return TableDefinition{}, model.ErrCapacity
+				}
+				table.Members[seat] = user
+			} else {
+				table.Members = append(table.Members, user)
 			}
-			table.Members = append(slices.Clone(table.Members), user)
+			// Query the whitelist before taking the shared storage lock.
+			library.limits.lock()
+			defer library.limits.unlock()
 			proposed := slices.Clone(library.tables)
 			proposed[index] = table
 			if err := writeJSONFile(library.path, proposed, library.limits); err != nil {

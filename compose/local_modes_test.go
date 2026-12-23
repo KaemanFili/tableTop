@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -25,6 +26,7 @@ func TestLocalComposeOptions(t *testing.T) {
 		Ports       []struct {
 			HostIP    string `json:"host_ip"`
 			Published string
+			Target    int
 		}
 		Volumes []struct {
 			Source   string
@@ -48,16 +50,45 @@ func TestLocalComposeOptions(t *testing.T) {
 			t.Fatalf("Discord configuration accepted missing %s", strings.SplitN(required[i], "=", 2)[0])
 		}
 	}
+	t.Run("compose.yaml/proxy", func(t *testing.T) {
+		passwordFile := filepath.Join(t.TempDir(), "fake-password")
+		out, err := render("compose.yaml", publicOrigin, "TABLETOP_GM_PASSWORD_FILE="+passwordFile).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var config struct {
+			Services map[string]service
+			Secrets  map[string]struct{ File string }
+		}
+		if err := json.Unmarshal(out, &config); err != nil {
+			t.Fatal(err)
+		}
+		app := config.Services["tabletop"]
+		if app.Environment["TABLETOP_WEBSOCKET_ALLOWED_ORIGINS"] != "https://board.example" || len(app.Ports) != 1 || app.Ports[0].HostIP != "127.0.0.1" {
+			t.Fatal("the public HTTPS origin must not expose the HTTP backend")
+		}
+		if config.Secrets["gm_password"].File != passwordFile || app.Environment["TABLETOP_GM_PASSWORD_FILE"] != "/run/secrets/gm_password" {
+			t.Fatal("overriding the host password file must not change its container path")
+		}
+	})
 	for _, tc := range []struct{ file, project, exposed, port, provider, override string }{
-		{"compose.yaml", "tabletop-local-board", "tabletop", "18080", "", ""},
+		{"compose.yaml", "tabletop-local-invite", "tabletop", "18080", "invite", ""},
+		{"compose.dev.yaml", "tabletop-local-board", "tabletop", "18080", "", ""},
 		{"compose.discord.yaml", "tabletop-local-discord", "tabletop", "18080", "discord", ""},
 		{"compose.keycloak.yaml", "tabletop-local-keycloak", "proxy", "8443", "oidc", ""},
-		{"compose.yaml", "tabletop-local-board", "tabletop", "19080", "", "19080"},
+		{"compose.yaml", "tabletop-local-invite", "tabletop", "19080", "invite", "19080"},
+		{"compose.dev.yaml", "tabletop-local-board", "tabletop", "19080", "", "19080"},
 		{"compose.discord.yaml", "tabletop-local-discord", "tabletop", "19080", "discord", "19080"},
 		{"compose.keycloak.yaml", "tabletop-local-keycloak", "proxy", "9443", "oidc", "9443"},
 	} {
 		t.Run(tc.file+"/"+tc.port, func(t *testing.T) {
-			out, err := render(tc.file, client, admin, callback, publicOrigin, "TABLETOP_PORT="+tc.override).Output()
+			inputs := []string{client, admin, callback, "TABLETOP_PORT=" + tc.override}
+			if tc.provider == "invite" {
+				inputs = append(inputs, "TABLETOP_GM_PASSWORD=untrusted", "AUTH_CLIENT_ID=untrusted")
+			} else {
+				inputs = append(inputs, publicOrigin)
+			}
+			out, err := render(tc.file, inputs...).Output()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -123,11 +154,14 @@ func TestLocalComposeOptions(t *testing.T) {
 			}
 			if tc.provider == "" {
 				if len(config.Services) != 2 || len(app.Volumes) != 1 || app.Volumes[0].Target != "/app/data" {
-					t.Fatal("default board must run only the app and MongoDB without credentials")
+					t.Fatal("development board must run only the app and MongoDB without credentials")
 				}
 				return
 			}
 			secret := env["AUTH_CLIENT_SECRET_FILE"]
+			if tc.provider == "invite" {
+				secret = env["TABLETOP_GM_PASSWORD_FILE"]
+			}
 			mounted := false
 			for _, volume := range app.Volumes {
 				if volume.ReadOnly && (secret == volume.Target || strings.HasPrefix(secret, volume.Target+"/")) {
@@ -140,6 +174,23 @@ func TestLocalComposeOptions(t *testing.T) {
 				}
 			}
 			origin := env["TABLETOP_WEBSOCKET_ALLOWED_ORIGINS"]
+			if tc.provider == "invite" {
+				if len(config.Services) != 2 || len(config.Volumes) != 3 || len(app.Volumes) != 1 || app.Volumes[0].Target != "/app/data" || config.Volumes[app.Volumes[0].Source].Name == "" {
+					t.Fatal("invite requires only the app, MongoDB and their persistent volumes")
+				}
+				if !slices.Equal(app.Command, []string{"-invite-container"}) || app.Ports[0].Target != 18080 || origin != "http://127.0.0.1:"+tc.port {
+					t.Fatal("invite origin must match the loopback port forwarding to the container listener")
+				}
+				if !mounted || secret != "/run/secrets/gm_password" || len(app.Secrets) != 1 || app.Secrets[0].Source != "gm_password" || !strings.HasSuffix(config.Secrets["gm_password"].File, "/secrets/gm_password") {
+					t.Fatal("expected a mounted GM password file")
+				}
+				for key := range env {
+					if key == "TABLETOP_GM_PASSWORD" || key == "TABLETOP_ADMIN_USER_IDS" || strings.HasPrefix(key, "AUTH_") || strings.HasPrefix(key, "OAUTH2_") || strings.HasPrefix(key, "OIDC_") {
+						t.Fatalf("unexpected invite setting: %s", key)
+					}
+				}
+				return
+			}
 			if !mounted || env["AUTH_CLIENT_SECRET"] != "" || env["TABLETOP_ADMIN_USER_IDS"] == "" || !strings.HasPrefix(origin, "https://") || env["AUTH_REDIRECT_URL"] != origin+"/auth/"+tc.provider+"/callback" {
 				t.Fatal("expected mounted secret, admin IDs and matching OAuth callback")
 			}

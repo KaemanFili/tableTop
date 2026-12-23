@@ -1,0 +1,42 @@
+# Private single-board mode. Never put this unauthenticated service behind a tunnel.
+name: tabletop-local-board
+
+services:
+  mongo:
+    extends:
+      file: compose/compose.yaml
+      service: mongo
+
+  tabletop:
+    build:
+      context: .
+      dockerfile: compose/Dockerfile
+    command: ["-dev"]
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks: [default, database]
+    environment:
+      TABLETOP_MONGODB_URI: mongodb://mongo:27017
+      TABLETOP_MONGODB_DATABASE: tabletop
+    ports:
+      - "127.0.0.1:${TABLETOP_PORT:-18080}:18080"
+    volumes:
+      - board:/app/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    logging:
+      driver: local
+
+networks:
+  default:
+  database:
+    internal: true
+
+volumes:
+  mongodb-data:
+  mongodb-config:
+  board:

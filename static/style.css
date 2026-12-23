@@ -1407,6 +1407,9 @@ body.map-panning * {
   overflow-wrap: anywhere;
 }
 
+.invite-page main { max-width: 34rem; padding-top: clamp(2rem, 10vh, 7rem); }
+.invite-page .lobby-header span { color: var(--ui-muted); }
+.invite-page h2 + form { margin-top: 1rem; }
 .lobby-page h2 { margin: 0; font-size: 1.125rem; letter-spacing: -0.02em; }
 .lobby-page p { margin: 0.5rem 0 1.25rem; color: var(--ui-muted); }
 .lobby-account { justify-content: flex-start; font-size: 0.8125rem; color: var(--ui-muted); }
@@ -1530,6 +1533,9 @@ body.map-panning * {
 .admin-page .invite-row p { margin: 0; font-size: 0.8125rem; }
 .admin-page .invite-row time { white-space: nowrap; }
 .admin-page .invite-row button { font-size: 0.75rem; }
+.whitelist-member > div { min-width: 0; overflow-wrap: anywhere; }
+.whitelist-member summary { color: #fca5a5; cursor: pointer; font-size: 0.875rem; padding: 0.5rem 0; }
+.whitelist-member details[open] { flex-basis: 100%; }
 @media (max-width: 700px) {
   .admin-layout { grid-template-columns: minmax(0, 1fr); }
 }
